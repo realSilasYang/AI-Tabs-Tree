@@ -1,0 +1,64 @@
+[
+  {
+    "type": "separator",
+    "label": "🌳 层级与虚拟分组"
+  },
+  {
+    "type": "dropdown",
+    "property": "sine.tabs-tree.maxDepth",
+    "label": "**标签树最大缩进深度** *超过上限后不再继续向右缩进（0 表示不限制）*",
+    "value": "string",
+    "defaultValue": "4",
+    "placeholder": false,
+    "options": [
+      {
+        "label": "不限制 (0)",
+        "value": "0"
+      },
+      {
+        "label": "2 级",
+        "value": "2"
+      },
+      {
+        "label": "4 级（默认）",
+        "value": "4"
+      },
+      {
+        "label": "6 级",
+        "value": "6"
+      },
+      {
+        "label": "8 级",
+        "value": "8"
+      }
+    ]
+  },
+  {
+    "type": "checkbox",
+    "property": "sine.tabs-tree.virtualGroup",
+    "label": "**Essentials / 固定标签页自动创建虚拟分组父标签** *从同一 Essentials 或固定标签页连续打开 ≥2 个新链接时自动归入同组*",
+    "defaultValue": true
+  },
+  {
+    "type": "checkbox",
+    "property": "sine.tabs-tree.virtualDestroyOnEmpty",
+    "label": "**子页全关或移出后自动销毁虚拟父标签** *虚拟分组下已无任何子标签页时自动关闭清理*",
+    "defaultValue": true
+  },
+  {
+    "type": "separator",
+    "label": "🖱️ 交互与外观"
+  },
+  {
+    "type": "checkbox",
+    "property": "sine.tabs-tree.dblclickToggle",
+    "label": "**双击有子树的标签行折叠/展开** *双击父标签空白区域快速切换分支折叠或展开*",
+    "defaultValue": true
+  },
+  {
+    "type": "checkbox",
+    "property": "sine.tabs-tree.statusDot",
+    "label": "**折叠父标签图标显示子页声音与提醒提示点** *在折叠父标签图标旁指示后台子标签的音频播放与提醒状态*",
+    "defaultValue": true
+  }
+]

@@ -1,0 +1,40 @@
+{
+  "id": "tabs-tree",
+  "name": "Tabs Tree",
+  "description": "Collapsible tab tree for Zen's vertical sidebar with auto-nesting, guide lines, drag-and-drop, and virtual parent tabs.",
+  "author": "realSilasYang",
+  "version": "1.1.0",
+  "homepage": "https://github.com/realSilasYang/Tabs-Tree",
+  "image": "https://raw.githubusercontent.com/realSilasYang/Tabs-Tree/main/.assets/preview.png",
+  "readme": "https://raw.githubusercontent.com/realSilasYang/Tabs-Tree/main/README.md",
+  "fork": [
+    "zen"
+  ],
+  "tags": [
+    "tabs",
+    "tree",
+    "vertical tabs",
+    "zen",
+    "sidebar",
+    "javascript",
+    "i18n"
+  ],
+  "preferences": "preferences.json",
+  "js": true,
+  "supportsUnload": true,
+  "ai": "partial",
+  "scripts": {
+    "JS/Tabs_Tree.uc.js": {
+      "name": "Tabs Tree Controller",
+      "description": "Adds collapsible tab trees, guide lines, drag-and-drop nesting, split-view tree sync, and virtual parent tabs to Zen Browser.",
+      "include": [
+        "chrome://browser/content/browser.xhtml",
+        "about:preferences*",
+        "chrome://browser/content/preferences/*"
+      ],
+      "loadOrder": 1
+    }
+  },
+  "createdAt": "2026-11-29",
+  "updatedAt": "2026-11-30"
+}
