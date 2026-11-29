@@ -117,6 +117,10 @@
         '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18"><style>path{fill:#1d1e22}@media(prefers-color-scheme:dark){path{fill:#ececf0}}</style><path d="M6.075 2a2.75 2.75 0 0 1 2.096.969L9.47 4.5h4.28a2.75 2.75 0 0 1 2.75 2.75v5.5a2.75 2.75 0 0 1-2.75 2.75h-9.5a2.75 2.75 0 0 1-2.75-2.75v-8A2.75 2.75 0 0 1 4.25 2zM4.25 3.5C3.56 3.5 3 4.06 3 4.75v8c0 .69.56 1.25 1.25 1.25h9.5c.69 0 1.25-.56 1.25-1.25v-5.5C15 6.56 14.44 6 13.75 6H9.123a.75.75 0 0 1-.571-.265L7.027 3.94a1.25 1.25 0 0 0-.952-.44z"/></svg>'
     )}`;
 
+    const CHILD_PAGE_FALLBACK_ICON = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><style>path,circle{stroke:#5a5d66;fill:none}@media(prefers-color-scheme:dark){path,circle{stroke:#a2a5b0}}</style><circle cx="8" cy="8" r="5.75" stroke-width="1.3"/><path d="M2.6 8h10.8M8 2.25c1.65 1.55 2.4 3.55 2.4 5.75S9.65 12.2 8 13.75C6.35 12.2 5.6 10.2 5.6 8S6.35 3.8 8 2.25z" stroke-width="1.15"/></svg>'
+    )}`;
+
     /** HTML 文本转义字符表，避免在正则回调内重复分配临时对象。 */
     const HTML_ESCAPE_MAP = {
         "&": "&amp;",
@@ -240,13 +244,55 @@
         return btoa(binary);
     };
 
-    const VIRTUAL_PAGE_VERSION = "6";
+    const VIRTUAL_PAGE_VERSION = "7";
     const getVirtualPageMarker = () =>
         encodeURIComponent(
             `data-tt-virtual-group="${VIRTUAL_PAGE_VERSION}" data-tt-lang="${i18n?.locale || "zh-CN"}"`
         );
 
-    const makeVirtualGroupURI = (groupTitle, sourceTitle = "", iconUrl = "") => {
+    /** 将初始子标签树节点列表序列化为 HTML（仅包含本页按钮树，具体实时增删更新由 frame script 增量刷新）。 */
+    const renderInitialVirtualChildrenHtml = (children) => {
+        if (!Array.isArray(children) || !children.length) {
+            return "";
+        }
+        return children
+            .map((item) => {
+                const depth = Math.max(1, Number(item.depth) || 1);
+                const continues = Array.isArray(item.continues) ? item.continues : [];
+                let guidesHtml = "";
+                for (let col = 0; col < depth - 1; col++) {
+                    if (continues[col]) {
+                        guidesHtml += `<span class="tl-full" style="inset-inline-start:${col * 22 + 10}px"></span>`;
+                    }
+                }
+                const ownX = (depth - 1) * 22 + 10;
+                if (continues[depth - 1]) {
+                    guidesHtml += `<span class="tl-full" style="inset-inline-start:${ownX}px"></span>`;
+                }
+                guidesHtml += `<span class="tl-elbow" style="inset-inline-start:${ownX}px"></span>`;
+                if (item.stub) {
+                    guidesHtml += `<span class="tl-stub" style="inset-inline-start:${depth * 22 + 10}px"></span>`;
+                }
+                const icon =
+                    item.iconUrl && /^data:image\//i.test(item.iconUrl)
+                        ? adaptSvgUriForImg(item.iconUrl)
+                        : CHILD_PAGE_FALLBACK_ICON;
+                const safeTitle = escapeHtml(item.title || "");
+                const safeTip = escapeHtml(
+                    item.url ? `${item.title || ""}\n${item.url}` : item.title || ""
+                );
+                const safeKey = escapeHtml(item.key || "");
+                const activeAttr = item.selected ? " data-active" : "";
+                const pendingAttr = item.pending ? " data-pending" : "";
+                const metaHtml =
+                    (item.sound ? '<span class="item-sound" aria-hidden="true"></span>' : "") +
+                    (item.collapsed ? '<span class="item-fold" aria-hidden="true">•••</span>' : "");
+                return `<div class="tree-row"><div class="tree-guides" style="width:${depth * 22}px">${guidesHtml}</div><button type="button" class="tree-item" data-tt-switch-child="${safeKey}" title="${safeTip}"${activeAttr}${pendingAttr}><img class="item-favicon" src="${escapeHtml(icon)}" alt=""><span class="item-title">${safeTitle}</span>${metaHtml}</button></div>`;
+            })
+            .join("");
+    };
+
+    const makeVirtualGroupURI = (groupTitle, sourceTitle = "", iconUrl = "", children = []) => {
         const s = i18n?.strings || {};
         const locale = i18n?.locale || "zh-CN";
         const dir = i18n?.isRtl ? "rtl" : "ltr";
@@ -261,7 +307,45 @@
         const pageIcon =
             iconUrl && /^data:image\//i.test(iconUrl) ? adaptSvgUriForImg(iconUrl) : VIRTUAL_PAGE_FALLBACK_ICON;
         const safeIcon = escapeHtml(pageIcon);
-        const html = `<!doctype html><html data-tt-virtual-group="${VIRTUAL_PAGE_VERSION}" data-tt-lang="${safeLang}" lang="${safeLang}" dir="${dir}"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="darkreader-lock"><title>${safePageTitle}</title><style>:root{font-family:system-ui,-apple-system,sans-serif;background:light-dark(#f6f7f9,#1c1c21);color:light-dark(#1d1e22,#ececf0)}body{margin:0;min-height:100vh;padding:24px;box-sizing:border-box;display:flex;align-items:center;justify-content:center}.notice{position:fixed;inset-block-start:4px;right:8px;margin:0;max-width:calc(100vw - 16px);font-size:12px;line-height:1.3;text-align:right;color:#aeaeac;pointer-events:none}main{width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center}.source-card{appearance:none;font:inherit;font-weight:550;display:inline-flex;align-items:center;gap:8px;max-width:min(560px,calc(100vw - 48px));padding:16px 22px;border-radius:14px;background:light-dark(rgba(126,162,135,.18),#3a413f);color:light-dark(#275033,#e2e2e2);border:none;box-shadow:none;text-shadow:none;cursor:pointer;transition:background-color .16s ease,color .16s ease,transform .12s ease}.source-card:hover{background:light-dark(rgba(126,162,135,.28),#47504e);color:light-dark(#1e3f28,#ffffff);border:none;box-shadow:none}.source-card:active{transform:scale(.98)}.source-card:focus-visible{outline:2px solid light-dark(#275033,#8fb595);outline-offset:2px}.source-card>*{pointer-events:none}.source-favicon{width:18px;height:18px;flex-shrink:0;border-radius:4px;object-fit:contain;display:block}.source-title{font-size:16px;font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.autocopy-notification,.autocopy-notification.hide{display:none !important;position:fixed !important;width:0 !important;height:0 !important;margin:0 !important;padding:0 !important;overflow:hidden !important;visibility:hidden !important;pointer-events:none !important}</style></head><body><main><button type="button" class="source-card" data-tt-jump-opener title="${safeJumpTitle}"><img class="source-favicon" src="${safeIcon}" alt=""><span class="source-title">${safeSourceTitle}</span></button></main><p class="notice">${safeNotice}</p></body></html>`;
+        const childrenHtml = renderInitialVirtualChildrenHtml(children);
+        const childrenHidden = childrenHtml ? "" : " hidden";
+        const css =
+            ":root{font-family:system-ui,-apple-system,sans-serif;background:light-dark(#f6f7f9,#1c1c21);color:light-dark(#1d1e22,#ececf0)}" +
+            "[hidden]{display:none !important}" +
+            "body{margin:0;min-height:100vh;padding:32px 24px 68px;box-sizing:border-box;display:flex;align-items:center;justify-content:center}" +
+            "main{width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px}" +
+            ".source-card{appearance:none;font:inherit;font-weight:550;display:inline-flex;align-items:center;gap:8px;max-width:min(560px,calc(100vw - 48px));padding:16px 22px;border-radius:14px;background:light-dark(rgba(126,162,135,.18),#3a413f);color:light-dark(#275033,#e2e2e2);border:none;box-shadow:none;text-shadow:none;cursor:pointer;transition:background-color .16s ease,color .16s ease,transform .12s ease}" +
+            ".source-card:hover{background:light-dark(rgba(126,162,135,.28),#47504e);color:light-dark(#1e3f28,#ffffff);border:none;box-shadow:none}" +
+            ".source-card:active{transform:scale(.98)}" +
+            ".source-card:focus-visible,.tree-item:focus-visible,.info-btn:focus-visible{outline:2px solid light-dark(#275033,#8fb595);outline-offset:2px}" +
+            ".source-card>*,.tree-item>*,.info-btn>*{pointer-events:none}" +
+            ".source-favicon{width:18px;height:18px;flex-shrink:0;border-radius:4px;object-fit:contain;display:block}" +
+            ".source-title{font-size:16px;font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}" +
+            ".children-section{width:min(520px,calc(100vw - 48px));max-height:min(52vh,460px);overflow-y:auto;scrollbar-width:thin;padding:8px;box-sizing:border-box;border-radius:14px;background:light-dark(rgba(0,0,0,.028),rgba(255,255,255,.035));border:1px solid light-dark(rgba(0,0,0,.065),rgba(255,255,255,.07))}" +
+            ".tree-list{display:flex;flex-direction:column}" +
+            ".tree-row{position:relative;display:flex;align-items:stretch;min-height:34px}" +
+            ".tree-guides{position:relative;flex-shrink:0;pointer-events:none}" +
+            ".tl-full{position:absolute;top:0;bottom:0;width:2px;background:light-dark(rgba(0,0,0,.16),rgba(255,255,255,.16))}" +
+            ".tl-elbow{position:absolute;top:0;height:17px;width:11px;box-sizing:border-box;border-inline-start:2px solid light-dark(rgba(0,0,0,.16),rgba(255,255,255,.16));border-bottom:2px solid light-dark(rgba(0,0,0,.16),rgba(255,255,255,.16));border-end-start-radius:7px}" +
+            ".tl-stub{position:absolute;top:27px;bottom:0;width:2px;border-radius:999px;background:light-dark(rgba(0,0,0,.16),rgba(255,255,255,.16))}" +
+            ".tree-item{appearance:none;font:inherit;flex:1;min-width:0;border:none;background:transparent;color:inherit;display:flex;align-items:center;gap:8px;padding:6px 10px 6px 3px;margin:1px 0;border-radius:8px;cursor:pointer;text-align:start;transition:background-color .14s ease}" +
+            ".tree-item:hover{background:light-dark(rgba(0,0,0,.055),rgba(255,255,255,.075))}" +
+            ".tree-item:active{transform:scale(.995)}" +
+            ".tree-item[data-active]{background:light-dark(rgba(126,162,135,.16),rgba(143,181,149,.15));color:light-dark(#1e3f28,#e6efe8)}" +
+            ".tree-item[data-pending] .item-title{opacity:.68}" +
+            ".item-favicon{width:16px;height:16px;flex-shrink:0;border-radius:3px;object-fit:contain;display:block}" +
+            ".item-title{flex:1;min-width:0;font-size:13.5px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
+            ".item-sound{width:6px;height:6px;border-radius:50%;flex-shrink:0;background:#4ac26b}" +
+            ".item-fold{font-size:10px;line-height:1;padding:2px 5px;border-radius:999px;flex-shrink:0;color:light-dark(#5a5d66,#a8aab3);background:light-dark(rgba(0,0,0,.06),rgba(255,255,255,.08))}" +
+            ".info-wrap{position:fixed;right:16px;bottom:16px;z-index:20}" +
+            ".info-btn{appearance:none;width:28px;height:28px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:light-dark(rgba(0,0,0,.05),rgba(255,255,255,.06));color:light-dark(#6c6e75,#aeaeac);border:1px solid light-dark(rgba(0,0,0,.08),rgba(255,255,255,.08));cursor:pointer;transition:background-color .15s ease,color .15s ease,border-color .15s ease}" +
+            ".info-wrap:hover .info-btn,.info-btn:focus-visible{background:light-dark(rgba(0,0,0,.09),rgba(255,255,255,.12));color:light-dark(#2c2e33,#ececf0);border-color:light-dark(rgba(0,0,0,.15),rgba(255,255,255,.16))}" +
+            ".info-tooltip{position:absolute;right:0;bottom:calc(100% + 10px);width:max-content;max-width:min(320px,calc(100vw - 32px));padding:9px 12px;border-radius:10px;font-size:12.5px;line-height:1.45;text-align:start;background:light-dark(#ffffff,#28292e);color:light-dark(#2c2e33,#d8d9de);border:1px solid light-dark(rgba(0,0,0,.1),rgba(255,255,255,.1));box-shadow:0 8px 24px rgba(0,0,0,.28);opacity:0;visibility:hidden;transform:translateY(4px);pointer-events:none;transition:opacity .15s ease,transform .15s ease,visibility .15s ease}" +
+            ".info-wrap:hover .info-tooltip,.info-btn:focus-visible+.info-tooltip{opacity:1;visibility:visible;transform:translateY(0)}" +
+            ".autocopy-notification,.autocopy-notification.hide{display:none !important;position:fixed !important;width:0 !important;height:0 !important;margin:0 !important;padding:0 !important;overflow:hidden !important;visibility:hidden !important;pointer-events:none !important}";
+        const infoIconSvg =
+            '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v3.5"/><circle cx="8" cy="4.75" r=".6" fill="currentColor" stroke="none"/></svg>';
+        const html = `<!doctype html><html data-tt-virtual-group="${VIRTUAL_PAGE_VERSION}" data-tt-lang="${safeLang}" lang="${safeLang}" dir="${dir}"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="darkreader-lock"><title>${safePageTitle}</title><style>${css}</style></head><body><main><button type="button" class="source-card" data-tt-jump-opener title="${safeJumpTitle}"><img class="source-favicon" src="${safeIcon}" alt=""><span class="source-title">${safeSourceTitle}</span></button><section class="children-section" data-tt-children-section${childrenHidden}><div class="tree-list" role="tree">${childrenHtml}</div></section></main><div class="info-wrap"><button type="button" class="info-btn" aria-label="${safeNotice}" aria-describedby="tt-info-tip">${infoIconSvg}</button><div id="tt-info-tip" class="info-tooltip" role="tooltip">${safeNotice}</div></div></body></html>`;
         return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
     };
 
@@ -738,6 +822,7 @@ tab-group[split-view-group][tt-drop-target] .tab-background {
             UI_LABELS,
             VIRTUAL_GROUP_ICON,
             VIRTUAL_PAGE_FALLBACK_ICON,
+            CHILD_PAGE_FALLBACK_ICON,
             escapeHtml,
             unwrapTabIcon,
             isDummyTabIcon,

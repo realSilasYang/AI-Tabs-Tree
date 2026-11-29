@@ -199,6 +199,7 @@
         TAB_EVENTS,
         VIRTUAL_GROUP_ICON,
         VIRTUAL_PAGE_FALLBACK_ICON,
+        CHILD_PAGE_FALLBACK_ICON,
         unwrapTabIcon,
         isDummyTabIcon,
         isTabStripSafeIcon,
@@ -284,11 +285,13 @@
         #pinnedGroups = new WeakMap();
         #virtualMeta = new WeakMap();
         #lastCardPayloads = new WeakMap();
+        #virtualChildTargets = new WeakMap();
         #populatedVirtualGroups = new WeakSet();
         #refreshedVirtualTabs = new WeakSet();
         #creatingVirtualGroup = false;
         #cleaningVirtualGroups = false;
         #applyingVirtualVisuals = false;
+        #activeVirtualSyncQueued = false;
         #virtualRepairTimers = new Map();
         #virtualIconTokens = new WeakMap();
         #iconDataUriCache = new Map();
@@ -509,9 +512,11 @@
             this.#pinnedGroups = new WeakMap();
             this.#virtualMeta = new WeakMap();
             this.#lastCardPayloads = new WeakMap();
+            this.#virtualChildTargets = new WeakMap();
             this.#populatedVirtualGroups = new WeakSet();
             this.#refreshedVirtualTabs = new WeakSet();
             this.#virtualIconTokens = new WeakMap();
+            this.#activeVirtualSyncQueued = false;
             this.#iconDataUriCache.clear();
             this.#iconInflight.clear();
             for (const timer of this.#virtualRepairTimers.values()) {
@@ -817,6 +822,7 @@
                         }
                         if (next.hasAttribute(ATTR.virtualGroup)) {
                             this.#ensureVirtualTabVisuals(next, true);
+                            this.#scheduleActiveVirtualSync();
                         }
                     }
                     this.scheduleFlush();
@@ -878,6 +884,23 @@
                         this.#syncVirtualUserLabel(target, changed);
                         this.#ensureVirtualTabVisuals(target, false);
                     }
+                    const node = this.nodeOf(target);
+                    const selectedTab = gBrowser.selectedTab;
+                    if (
+                        selectedTab &&
+                        selectedTab !== target &&
+                        selectedTab.hasAttribute?.(ATTR.virtualGroup) &&
+                        (!Array.isArray(changed) ||
+                            !changed.length ||
+                            changed.some(
+                                (a) => a === "image" || a === "zen-static-icon" || a === "pending" || STATUS_ATTRS.has(a)
+                            ))
+                    ) {
+                        const selectedNode = this.nodeOf(selectedTab);
+                        if (this.tree.isNode(selectedNode) && this.tree.isNode(node) && this.tree.isAncestor(selectedNode, node)) {
+                            this.#scheduleActiveVirtualSync();
+                        }
+                    }
                     if (
                         Array.isArray(changed) &&
                         changed.length &&
@@ -885,7 +908,6 @@
                     ) {
                         break;
                     }
-                    const node = this.nodeOf(target);
                     if (this.tree.isNode(node) && this.tree.ancestorsCollapsed(node)) {
                         this.#scheduleStatusRefresh();
                     }
@@ -994,7 +1016,22 @@
             }
         }
 
-        /** 提取来源标签页当前有效 URL（兼顾延迟加载/固定初始状态）。 */
+        /** 优先读取 Zen Browser 已渲染在标签页上的标题文本，避免冗余网页信息抓取。 */
+        #extractDisplayLabel(tab) {
+            if (!tab) {
+                return "";
+            }
+            const raw =
+                tab.zenStaticLabel ||
+                tab.getAttribute?.("label") ||
+                tab.label ||
+                tab.querySelector?.(".tab-text")?.textContent ||
+                tab.linkedBrowser?.contentTitle ||
+                "";
+            return String(raw).trim();
+        }
+
+        /** 提取来源或子标签页当前有效 URL（兼顾延迟加载/固定初始状态/会话备份）。 */
         #extractOpenerUrl(opener) {
             if (!opener) {
                 return "";
@@ -1011,12 +1048,18 @@
                     opener.getAttribute?.("zen-tab-url") ||
                     opener.getAttribute?.("url") ||
                     opener._zenPinnedInitialState?.entry?.url ||
+                    opener._zenPinnedInitialState?.url ||
+                    opener.linkedBrowser?.__SS_restore_data?.entries?.at?.(-1)?.url ||
                     "";
             }
             return url && url !== "about:blank" ? url : "";
         }
 
-        /** 按优先级同步抽取标签页已有图标候选（zenStaticIcon / gBrowser.getIcon / image / CSS 变量），非 SVG 优先。 */
+        /**
+         * 同步抽取标签页已有图标候选：
+         * 严格以 Zen Browser 本身已经加载和显示在标签栏/Essentials 中的图标为首选
+         * （第 1 轮直取已渲染位图/原生安全图标，第 2 轮本地 URI/SVG 优先于远程 HTTP URL）。
+         */
         #extractSyncTabIcon(tab) {
             if (!tab) {
                 return "";
@@ -1028,6 +1071,14 @@
                         ? gBrowser.getIcon(tab)
                         : tab.linkedBrowser?.mIconURL;
             } catch (_) {}
+            let domImgSrc = "";
+            try {
+                domImgSrc =
+                    tab.iconImage?.currentSrc ||
+                    tab.iconImage?.getAttribute?.("src") ||
+                    tab.querySelector?.(".tab-icon-image")?.getAttribute?.("src") ||
+                    "";
+            } catch (_) {}
             let essentialCssIcon = "";
             try {
                 const cssVal = tab.style?.getPropertyValue?.("--zen-essential-tab-icon") || "";
@@ -1036,38 +1087,45 @@
                     essentialCssIcon = m[1];
                 }
             } catch (_) {}
-            let domImgSrc = "";
-            try {
-                domImgSrc =
-                    tab.iconImage?.getAttribute?.("src") ||
-                    tab.querySelector?.(".tab-icon-image")?.getAttribute?.("src") ||
-                    "";
-            } catch (_) {}
             const candidates = [
-                tab.zenStaticIcon,
-                tab.getAttribute?.("zen-static-icon"),
                 rawBrowserIcon,
                 tab.getAttribute?.("image"),
                 domImgSrc,
+                tab.linkedBrowser?.mIconURL,
+                tab.zenStaticIcon,
+                tab.getAttribute?.("zen-static-icon"),
                 tab._zenPinnedInitialState?.image,
                 tab.linkedBrowser?.__SS_restore_data?.image,
                 essentialCssIcon,
             ];
-            let fallbackSvg = "";
+            let firstLocal = "";
+            let firstSvg = "";
+            let firstRemote = "";
             for (const raw of candidates) {
                 const icon = unwrapTabIcon(raw);
                 if (!icon || icon === VIRTUAL_GROUP_ICON || isDummyTabIcon(icon)) {
                     continue;
                 }
+                if (isTabStripSafeIcon(icon)) {
+                    return icon;
+                }
                 if (/^data:image\/svg\+xml/i.test(icon)) {
-                    if (!fallbackSvg) {
-                        fallbackSvg = icon;
+                    if (!firstSvg) {
+                        firstSvg = icon;
                     }
                     continue;
                 }
-                return icon;
+                if (/^https?:/i.test(icon)) {
+                    if (!firstRemote) {
+                        firstRemote = icon;
+                    }
+                    continue;
+                }
+                if (!firstLocal) {
+                    firstLocal = icon;
+                }
             }
-            return fallbackSvg;
+            return firstLocal || firstSvg || firstRemote;
         }
 
         /** 缓存并复用图标拉取结果（带并发合并与 4s 超时保护），将远程或 chrome/page-icon 转为內联 Data URI。 */
@@ -1229,10 +1287,15 @@
             });
         }
 
-        /** 从 Firefox Places 历史图标库按完整 URL 或站点根域名回退查询 Favicon Data URI。 */
+        /** 从 Firefox Places 本地历史图标库按完整 URL 或站点根域名查询 Favicon Data URI（不触发网络请求）。 */
         async #placesFaviconForUrl(url) {
             if (!url || !/^https?:/i.test(url) || typeof ChromeUtils === "undefined") {
                 return "";
+            }
+            const cacheKey = `places:${url.split("#")[0]}`;
+            const cached = this.#iconDataUriCache.get(cacheKey);
+            if (cached !== undefined) {
+                return cached;
             }
             try {
                 const { PlacesUtils } = ChromeUtils.importESModule(
@@ -1252,7 +1315,15 @@
                         );
                         const dataSpec = favicon?.dataURI?.spec || "";
                         if (dataSpec && /^data:image\//i.test(dataSpec) && !isDummyTabIcon(dataSpec)) {
-                            return dataSpec;
+                            const normalized = adaptSvgUriForImg(dataSpec);
+                            if (normalized && !this.#stopped) {
+                                if (this.#iconDataUriCache.size >= 64) {
+                                    const oldestKey = this.#iconDataUriCache.keys().next().value;
+                                    this.#iconDataUriCache.delete(oldestKey);
+                                }
+                                this.#iconDataUriCache.set(cacheKey, normalized);
+                            }
+                            return normalized;
                         }
                     } catch (_) {}
                 }
@@ -1436,6 +1507,7 @@
             this.#detachPinnedGroupRef(tab);
             this.#populatedVirtualGroups.delete(tab);
             this.#virtualMeta.delete(tab);
+            this.#virtualChildTargets.delete(tab);
             this.#refreshedVirtualTabs.delete(tab);
             this.#virtualIconTokens.delete(tab);
             this.#clearVirtualRepairTimer(tab);
@@ -1599,17 +1671,35 @@
             let dataCandidate = "";
             if (initialRaw && /^data:image\//i.test(initialRaw)) {
                 dataCandidate = adaptSvgUriForImg(initialRaw);
-            } else if (initialRaw && !isDummyTabIcon(initialRaw) && initialRaw !== VIRTUAL_GROUP_ICON) {
+            } else if (
+                initialRaw &&
+                !isDummyTabIcon(initialRaw) &&
+                initialRaw !== VIRTUAL_GROUP_ICON &&
+                !/^https?:/i.test(initialRaw)
+            ) {
+                // 优先读取本地 chrome:/resource:/page-icon: 等已有图标资源，暂不触发远程 HTTP 请求
                 dataCandidate = await this.#fetchAsDataUri(initialRaw);
             }
             if (isStale()) {
                 return;
             }
             if (!dataCandidate && meta.sourceUrl) {
+                // 优先查询 Zen / Firefox 本地 Places 缓存图标库，其次才回退请求远程 URL
                 const placesIcon = await this.#placesFaviconForUrl(meta.sourceUrl);
                 if (placesIcon) {
                     dataCandidate = adaptSvgUriForImg(placesIcon);
                 }
+            }
+            if (isStale()) {
+                return;
+            }
+            if (
+                !dataCandidate &&
+                initialRaw &&
+                /^https?:/i.test(initialRaw) &&
+                !isDummyTabIcon(initialRaw)
+            ) {
+                dataCandidate = await this.#fetchAsDataUri(initialRaw);
             }
             if (isStale()) {
                 return;
@@ -1664,7 +1754,7 @@
                 return;
             }
             const freshIcon = this.#extractSyncTabIcon(opener);
-            const freshTitle = (opener.getAttribute("label") || opener.label || "").trim();
+            const freshTitle = this.#extractDisplayLabel(opener);
             const freshUrl = this.#extractOpenerUrl(opener);
             const iconChanged =
                 !Array.isArray(changed) ||
@@ -1822,6 +1912,186 @@
             }
         }
 
+        /** 按树顺序汇总虚拟父标签页下的所有子孙节点与引导线几何信息，供内容页展示与点击切换。 */
+        #collectVirtualChildren(virtualTab) {
+            const tree = this.tree;
+            const virtualNode = tree.nodeOf(virtualTab);
+            if (!tree.isNode(virtualNode)) {
+                this.#virtualChildTargets.delete(virtualTab);
+                return [];
+            }
+            const virtualDepth = tree.depthOf(virtualNode);
+            const rawDescendants = tree.descendantsOf(virtualNode);
+            const items = [];
+            for (const node of rawDescendants) {
+                if (node.closing || !tree.isNode(node)) {
+                    continue;
+                }
+                const lead = tree.leadOf(node);
+                if (!lead || lead.closing) {
+                    continue;
+                }
+                const members = tree.membersOf(node);
+                items.push({
+                    node,
+                    depth: Math.max(1, tree.depthOf(node) - virtualDepth),
+                    lead,
+                    members,
+                });
+            }
+            if (!items.length) {
+                this.#virtualChildTargets.delete(virtualTab);
+                return [];
+            }
+            const targetMap = new Map();
+            const pendingTasks = [];
+            const depths = items.map((x) => x.depth);
+            const children = [];
+            const selectedTab = gBrowser.selectedTab;
+            for (let i = 0; i < items.length; i++) {
+                const { node, depth, lead, members } = items[i];
+                const continues = new Array(depth).fill(false);
+                for (let col = 0; col < depth; col++) {
+                    for (let j = i + 1; j < items.length; j++) {
+                        if (depths[j] < col + 1) {
+                            break;
+                        }
+                        if (depths[j] === col + 1) {
+                            continues[col] = true;
+                            break;
+                        }
+                    }
+                }
+                const stub = i + 1 < items.length && depths[i + 1] > depth;
+                const key = String(i);
+                targetMap.set(key, lead);
+
+                let rawIcon = "";
+                for (const m of members) {
+                    rawIcon = this.#extractSyncTabIcon(m);
+                    if (rawIcon) {
+                        break;
+                    }
+                }
+                const url = this.#extractOpenerUrl(lead);
+                let iconUrl = "";
+                if (rawIcon) {
+                    if (/^data:image\//i.test(rawIcon)) {
+                        iconUrl = adaptSvgUriForImg(rawIcon);
+                    } else {
+                        const cached = this.#iconDataUriCache.get(rawIcon);
+                        if (cached) {
+                            iconUrl = cached;
+                        }
+                    }
+                }
+                if (!iconUrl && url && /^https?:/i.test(url)) {
+                    const placesCached = this.#iconDataUriCache.get(`places:${url.split("#")[0]}`);
+                    if (placesCached) {
+                        iconUrl = placesCached;
+                    }
+                }
+                if (!iconUrl && ((rawIcon && !isDummyTabIcon(rawIcon)) || (url && /^https?:/i.test(url)))) {
+                    pendingTasks.push({ rawIcon, url });
+                }
+
+                const title =
+                    members.length > 1
+                        ? members
+                              .map((m) => this.#extractDisplayLabel(m) || prettySourceHost(this.#extractOpenerUrl(m)))
+                              .filter(Boolean)
+                              .join(" | ")
+                        : this.#extractDisplayLabel(lead) || prettySourceHost(url) || url || i18n.strings.sourceTab;
+
+                children.push({
+                    key,
+                    depth,
+                    continues,
+                    stub,
+                    title,
+                    url: prettySourceHost(url) || url,
+                    iconUrl: iconUrl || CHILD_PAGE_FALLBACK_ICON,
+                    selected: members.some((m) => m === selectedTab || m.selected),
+                    sound: members.some((m) => m.hasAttribute("soundplaying") && !m.hasAttribute("muted")),
+                    collapsed: tree.isCollapsed(node),
+                    pending: members.every((m) => m.hasAttribute("pending")),
+                });
+            }
+            this.#virtualChildTargets.set(virtualTab, targetMap);
+            if (pendingTasks.length && virtualTab === selectedTab) {
+                void this.#resolveChildIconsAsync(virtualTab, pendingTasks);
+            }
+            return children;
+        }
+
+        /** 异步将当前可见虚拟父标签页下未内联的子标签图标转为 Data URI（优先本地 Places/chrome 缓存）。 */
+        async #resolveChildIconsAsync(virtualTab, tasks) {
+            if (!tasks?.length || this.#stopped || virtualTab !== gBrowser.selectedTab) {
+                return;
+            }
+            let resolvedAny = false;
+            const seen = new Set();
+            for (const { rawIcon, url } of tasks) {
+                const dedupKey = rawIcon || url;
+                if (!dedupKey || seen.has(dedupKey)) {
+                    continue;
+                }
+                seen.add(dedupKey);
+                let data = "";
+                if (rawIcon && !/^https?:/i.test(rawIcon)) {
+                    data = await this.#fetchAsDataUri(rawIcon);
+                }
+                if (!data && url && /^https?:/i.test(url)) {
+                    data = await this.#placesFaviconForUrl(url);
+                }
+                if (!data && rawIcon && /^https?:/i.test(rawIcon)) {
+                    data = await this.#fetchAsDataUri(rawIcon);
+                }
+                if (data) {
+                    if (rawIcon && !this.#iconDataUriCache.has(rawIcon) && !this.#stopped) {
+                        if (this.#iconDataUriCache.size >= 64) {
+                            const oldestKey = this.#iconDataUriCache.keys().next().value;
+                            this.#iconDataUriCache.delete(oldestKey);
+                        }
+                        this.#iconDataUriCache.set(rawIcon, data);
+                    }
+                    resolvedAny = true;
+                }
+            }
+            if (resolvedAny && !this.#stopped && virtualTab.isConnected && !virtualTab.closing && virtualTab === gBrowser.selectedTab) {
+                this.#scheduleActiveVirtualSync();
+            }
+        }
+
+        /** 合并同步当前激活虚拟父标签页的子标签树内容到内容页 DOM。 */
+        #scheduleActiveVirtualSync() {
+            if (this.#activeVirtualSyncQueued || this.#stopped) {
+                return;
+            }
+            this.#activeVirtualSyncQueued = true;
+            queueMicrotask(() => {
+                this.#activeVirtualSyncQueued = false;
+                if (this.#stopped) {
+                    return;
+                }
+                const active = gBrowser.selectedTab;
+                if (active?.isConnected && !active.closing && active.hasAttribute(ATTR.virtualGroup)) {
+                    this.#pushVirtualCardUpdate(active);
+                }
+            });
+        }
+
+        /** 从虚拟父标签页面中点击某个子标签项时，切换到对应真实子标签页（自动展开折叠祖先与跨工作区）。 */
+        #switchToVirtualChild(virtualTab, childKey) {
+            if (!virtualTab || virtualTab.closing || this.#stopped || !childKey) {
+                return;
+            }
+            const target = this.#virtualChildTargets.get(virtualTab)?.get(childKey);
+            if (target?.isConnected && !target.closing) {
+                this.#focusTabSafely(target);
+            }
+        }
+
         #pushVirtualCardUpdate(virtualTab, force = false) {
             if (
                 !this.#virtualFrameBridge ||
@@ -1836,10 +2106,13 @@
             if (!meta) {
                 return;
             }
+            const children = this.#collectVirtualChildren(virtualTab);
             const payload = {
                 pageTitle: meta.groupTitle,
                 sourceTitle: meta.sourceTitle,
                 iconUrl: meta.pageIcon || VIRTUAL_PAGE_FALLBACK_ICON,
+                notice: i18n.strings.virtualNotice,
+                children,
             };
             const signature = JSON.stringify(payload);
             if (!force && this.#lastCardPayloads.get(virtualTab) === signature) {
@@ -1878,7 +2151,8 @@
             if (!meta) {
                 return false;
             }
-            const nextUri = makeVirtualGroupURI(meta.groupTitle, meta.sourceTitle, meta.pageIcon);
+            const children = this.#collectVirtualChildren(tab);
+            const nextUri = makeVirtualGroupURI(meta.groupTitle, meta.sourceTitle, meta.pageIcon, children);
             const principal = Services.scriptSecurityManager?.getSystemPrincipal?.();
             if (typeof browser.loadURI !== "function" || !principal) {
                 return false;
@@ -2010,6 +2284,17 @@
                     if (!doc?.documentElement?.hasAttribute?.("data-tt-virtual-group")) {
                         return;
                     }
+                    const childBtn = event.target?.closest?.("[data-tt-switch-child]");
+                    if (childBtn) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        sendAsyncMessage(ch, {
+                            token: tok,
+                            action: "switchChild",
+                            childKey: childBtn.getAttribute("data-tt-switch-child") || "",
+                        });
+                        return;
+                    }
                     const btn = event.target?.closest?.("[data-tt-jump-opener]");
                     if (!btn) {
                         return;
@@ -2017,6 +2302,91 @@
                     event.preventDefault();
                     event.stopPropagation();
                     sendAsyncMessage(ch, { token: tok, action: "jumpOpener" });
+                };
+                const renderChildren = (doc, children) => {
+                    const section = doc.querySelector("[data-tt-children-section]");
+                    const list = section?.querySelector(".tree-list");
+                    if (!section || !list) {
+                        return;
+                    }
+                    const items = Array.isArray(children) ? children : [];
+                    const sig = JSON.stringify(items);
+                    if (list._ttSig === sig) {
+                        return;
+                    }
+                    list._ttSig = sig;
+                    const prevScroll = section.scrollTop;
+                    section.hidden = items.length === 0;
+                    const rows = [];
+                    const addLine = (guides, cls, x) => {
+                        const line = doc.createElement("span");
+                        line.className = cls;
+                        line.style.insetInlineStart = `${x}px`;
+                        guides.appendChild(line);
+                    };
+                    for (const item of items) {
+                        const row = doc.createElement("div");
+                        row.className = "tree-row";
+                        const depth = Math.max(1, Number(item.depth) || 1);
+                        const guides = doc.createElement("div");
+                        guides.className = "tree-guides";
+                        guides.style.width = `${depth * 22}px`;
+                        const cont = Array.isArray(item.continues) ? item.continues : [];
+                        for (let col = 0; col < depth - 1; col++) {
+                            if (cont[col]) {
+                                addLine(guides, "tl-full", col * 22 + 10);
+                            }
+                        }
+                        const ownX = (depth - 1) * 22 + 10;
+                        if (cont[depth - 1]) {
+                            addLine(guides, "tl-full", ownX);
+                        }
+                        addLine(guides, "tl-elbow", ownX);
+                        if (item.stub) {
+                            addLine(guides, "tl-stub", depth * 22 + 10);
+                        }
+                        const btn = doc.createElement("button");
+                        btn.type = "button";
+                        btn.className = "tree-item";
+                        btn.setAttribute("data-tt-switch-child", String(item.key ?? ""));
+                        const tip = item.url ? `${item.title || ""}\n${item.url}` : (item.title || "");
+                        btn.setAttribute("title", tip);
+                        if (item.selected) {
+                            btn.setAttribute("data-active", "");
+                        }
+                        if (item.pending) {
+                            btn.setAttribute("data-pending", "");
+                        }
+                        const img = doc.createElement("img");
+                        img.className = "item-favicon";
+                        img.setAttribute("alt", "");
+                        if (item.iconUrl) {
+                            img.setAttribute("src", item.iconUrl);
+                        }
+                        const titleEl = doc.createElement("span");
+                        titleEl.className = "item-title";
+                        titleEl.textContent = item.title || "";
+                        btn.appendChild(img);
+                        btn.appendChild(titleEl);
+                        if (item.sound) {
+                            const soundDot = doc.createElement("span");
+                            soundDot.className = "item-sound";
+                            soundDot.setAttribute("aria-hidden", "true");
+                            btn.appendChild(soundDot);
+                        }
+                        if (item.collapsed) {
+                            const foldBadge = doc.createElement("span");
+                            foldBadge.className = "item-fold";
+                            foldBadge.setAttribute("aria-hidden", "true");
+                            foldBadge.textContent = "•••";
+                            btn.appendChild(foldBadge);
+                        }
+                        row.appendChild(guides);
+                        row.appendChild(btn);
+                        rows.push(row);
+                    }
+                    list.replaceChildren(...rows);
+                    section.scrollTop = prevScroll;
                 };
                 const onMsg = ({ data }) => {
                     if (!data || data.token !== tok) {
@@ -2044,6 +2414,19 @@
                         if (titleEl && typeof data.sourceTitle === "string" && data.sourceTitle && titleEl.textContent !== data.sourceTitle) {
                             titleEl.textContent = data.sourceTitle;
                         }
+                        if (typeof data.notice === "string" && data.notice) {
+                            const tipEl = doc.querySelector(".info-tooltip");
+                            if (tipEl && tipEl.textContent !== data.notice) {
+                                tipEl.textContent = data.notice;
+                            }
+                            const infoBtn = doc.querySelector(".info-btn");
+                            if (infoBtn && infoBtn.getAttribute("aria-label") !== data.notice) {
+                                infoBtn.setAttribute("aria-label", data.notice);
+                            }
+                        }
+                        if (Array.isArray(data.children)) {
+                            renderChildren(doc, data.children);
+                        }
                     }
                 };
                 addEventListener("DOMContentLoaded", onReady, true);
@@ -2063,6 +2446,8 @@
                 }
                 if (data.action === "jumpOpener") {
                     this.#jumpToVirtualOpener(tab);
+                } else if (data.action === "switchChild") {
+                    this.#switchToVirtualChild(tab, data.childKey);
                 } else if (data.action === "cardReady") {
                     this.#ensureVirtualTabVisuals(tab, true);
                     if (this.#refreshVirtualPageIfStale(tab)) {
@@ -2152,7 +2537,7 @@
             if (!anchorTab) {
                 return null;
             }
-            const sourceTitle = (opener.getAttribute("label") || opener.label || "").trim();
+            const sourceTitle = this.#extractDisplayLabel(opener);
             const groupTitle = i18n.formatVirtualTitle(sourceTitle);
             const sourceUrl = this.#extractOpenerUrl(opener);
             const icons = this.#resolveSyncIcons(opener);
@@ -2694,6 +3079,7 @@
             this.#spawnChain.delete(tree.nodeOf(tab));
             this.#pinnedGroups.delete(tab);
             this.#virtualMeta.delete(tab);
+            this.#virtualChildTargets.delete(tab);
             this.#virtualIconTokens.delete(tab);
             this.#clearVirtualRepairTimer(tab);
             if (this.#previewTab === tab) {
@@ -3570,13 +3956,16 @@
             }
         }
 
-        /** 全量重构闭环：修剪失效等待者 -> 回收空虚拟父页 -> 渲染可见性与引导线 -> 增量持久化到 SessionStore。 */
+        /** 全量重构闭环：修剪失效等待者 -> 回收空虚拟父页 -> 渲染可见性与引导线 -> 增量持久化到 SessionStore -> 同步激活虚拟页子树。 */
         rebuild(animate = false) {
             this.#pruneAssignedWaiters();
             this.#cleanupEmptyVirtualGroups();
             const selected = gBrowser.selectedTab;
             this.renderer.render(selected ? this.nodeOf(selected) : null, { animate });
             this.store.persistAll();
+            if (selected?.isConnected && !selected.closing && selected.hasAttribute(ATTR.virtualGroup)) {
+                this.#pushVirtualCardUpdate(selected);
+            }
         }
 
         setCollapsed(node, collapsed) {
