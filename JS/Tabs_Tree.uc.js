@@ -209,6 +209,7 @@
         adaptSvgUriForImg,
         arrayBufferToBase64,
         getVirtualPageMarker,
+        formatNoticeTooltip,
         makeVirtualGroupURI,
         STYLE_URI,
         setAttr,
@@ -2115,7 +2116,7 @@
                 pageTitle: meta.groupTitle,
                 sourceTitle: meta.sourceTitle,
                 iconUrl: meta.pageIcon || VIRTUAL_PAGE_FALLBACK_ICON,
-                notice: i18n.strings.virtualNotice,
+                notice: formatNoticeTooltip(i18n.strings.virtualNotice),
                 children,
             };
             const signature = JSON.stringify(payload);
@@ -2334,7 +2335,7 @@
                         const depth = Math.max(1, Number(item.depth) || 1);
                         const guides = doc.createElement("div");
                         guides.className = "tree-guides";
-                        guides.style.width = `${depth * 28}px`;
+                        guides.style.width = `${depth * 28 + 4}px`;
                         const cont = Array.isArray(item.continues) ? item.continues : [];
                         for (let col = 0; col < depth - 1; col++) {
                             if (cont[col]) {

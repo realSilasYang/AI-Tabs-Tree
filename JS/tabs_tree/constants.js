@@ -244,11 +244,21 @@
         return btoa(binary);
     };
 
-    const VIRTUAL_PAGE_VERSION = "8";
+    const VIRTUAL_PAGE_VERSION = "9";
     const getVirtualPageMarker = () =>
         encodeURIComponent(
             `data-tt-virtual-group="${VIRTUAL_PAGE_VERSION}" data-tt-lang="${i18n?.locale || "zh-CN"}"`
         );
+
+    /** 将虚拟页提示按句/分句拆分为“一行一句”，配合 white-space:pre-line 与紧凑气泡展示。 */
+    const formatNoticeTooltip = (notice) =>
+        String(notice ?? "")
+            .replace(/\s*[；;؛·]\s*|。(?=\S)|\. (?=\S)| (?=และจะ)/g, "\n")
+            .split("\n")
+            .map((line) => line.trim())
+            .filter(Boolean)
+            .map((line, idx) => (idx > 0 ? line.replace(/^[a-z]/, (ch) => ch.toUpperCase()) : line))
+            .join("\n");
 
     /** 将初始子标签树节点列表序列化为 HTML（仅包含本页按钮树，具体实时增删更新由 frame script 增量刷新）。 */
     const renderInitialVirtualChildrenHtml = (children) => {
@@ -287,7 +297,7 @@
                 const metaHtml =
                     (item.sound ? '<span class="item-sound" aria-hidden="true"></span>' : "") +
                     (item.collapsed ? '<span class="item-fold" aria-hidden="true">•••</span>' : "");
-                return `<div class="tree-row"><div class="tree-guides" style="width:${depth * 28}px">${guidesHtml}</div><button type="button" class="tree-item" data-tt-switch-child="${safeKey}" title="${safeTip}"${activeAttr}${pendingAttr}><img class="item-favicon" src="${escapeHtml(icon)}" alt=""><span class="item-title">${safeTitle}</span>${metaHtml}</button></div>`;
+                return `<div class="tree-row"><div class="tree-guides" style="width:${depth * 28 + 4}px">${guidesHtml}</div><button type="button" class="tree-item" data-tt-switch-child="${safeKey}" title="${safeTip}"${activeAttr}${pendingAttr}><img class="item-favicon" src="${escapeHtml(icon)}" alt=""><span class="item-title">${safeTitle}</span>${metaHtml}</button></div>`;
             })
             .join("");
     };
@@ -300,10 +310,11 @@
         const safePageTitle = escapeHtml(groupTitle || s.virtualGroup || "虚拟标签组");
         const safeSourceTitle = escapeHtml(sourceTitle || s.sourceTab || "来源标签页");
         const safeJumpTitle = escapeHtml(s.virtualJumpTitle || "点击跳转到来源标签页");
-        const safeNotice = escapeHtml(
+        const rawNotice =
             s.virtualNotice ||
-                "此页面为标签树自动生成的虚拟分组父标签；子标签页全部关闭或移出后将自动销毁"
-        );
+            "此页面为标签树自动生成的虚拟分组父标签；子标签页全部关闭或移出后将自动销毁";
+        const safeNotice = escapeHtml(rawNotice);
+        const safeTooltip = escapeHtml(formatNoticeTooltip(rawNotice));
         const pageIcon =
             iconUrl && /^data:image\//i.test(iconUrl) ? adaptSvgUriForImg(iconUrl) : VIRTUAL_PAGE_FALLBACK_ICON;
         const safeIcon = escapeHtml(pageIcon);
@@ -314,7 +325,7 @@
             "[hidden]{display:none !important}" +
             "body{margin:0;min-height:100vh;padding:36px 24px 64px;box-sizing:border-box;display:flex;align-items:center;justify-content:center}" +
             "main{width:min(380px,calc(100vw - 48px));display:flex;flex-direction:column;align-items:stretch;gap:0}" +
-            ".source-card{appearance:none;font:inherit;width:100%;min-height:36px;display:flex;align-items:center;gap:9px;padding:7px 12px;box-sizing:border-box;border-radius:9px;background:light-dark(#e3e5ea,#464645);color:light-dark(#1d1e22,#e2e2e2);border:1px solid light-dark(rgba(0,0,0,.06),rgba(255,255,255,.055));box-shadow:none;text-shadow:none;text-align:start;cursor:pointer;transition:background-color .15s ease,color .15s ease,transform .12s ease}" +
+            ".source-card{appearance:none;font:inherit;width:100%;min-height:36px;display:flex;align-items:center;gap:9px;padding:6px 11px;box-sizing:border-box;border-radius:9px;background:light-dark(#e3e5ea,#464645);color:light-dark(#1d1e22,#e2e2e2);border:1px solid light-dark(rgba(0,0,0,.06),rgba(255,255,255,.055));box-shadow:none;text-shadow:none;text-align:start;cursor:pointer;transition:background-color .15s ease,color .15s ease,transform .12s ease}" +
             ".source-card:hover{background:light-dark(#d7dae1,#50504f);color:light-dark(#111215,#ffffff)}" +
             ".source-card:active{transform:scale(.992)}" +
             ".source-card:focus-visible,.tree-item:focus-visible,.info-btn:focus-visible{outline:2px solid light-dark(#2c2e33,#8f9199);outline-offset:2px}" +
@@ -326,9 +337,9 @@
             ".tree-row{position:relative;display:flex;align-items:stretch;min-height:38px}" +
             ".tree-guides{position:relative;flex-shrink:0;pointer-events:none}" +
             ".tl-full{position:absolute;top:0;bottom:0;width:2px;background:light-dark(#cfd2da,#48484f)}" +
-            ".tl-elbow{position:absolute;top:0;height:calc(50% + 2px);width:10px;box-sizing:border-box;border-inline-start:2px solid light-dark(#cfd2da,#48484f);border-bottom:2px solid light-dark(#cfd2da,#48484f);border-end-start-radius:10px}" +
+            ".tl-elbow{position:absolute;top:0;height:calc(50% + 1px);width:14px;box-sizing:border-box;border-inline-start:2px solid light-dark(#cfd2da,#48484f);border-bottom:2px solid light-dark(#cfd2da,#48484f);border-end-start-radius:11px}" +
             ".tl-stub{position:absolute;top:calc(100% - 1px);bottom:0;width:2px;background:light-dark(#cfd2da,#48484f)}" +
-            ".tree-item{appearance:none;font:inherit;flex:1;min-width:0;min-height:34px;border:1px solid transparent;background:transparent;color:light-dark(#1d1e22,#dcdce0);display:flex;align-items:center;gap:9px;padding:6px 11px;margin:4px 0 0 0;box-sizing:border-box;border-radius:9px;cursor:pointer;text-align:start;transition:background-color .14s ease,color .14s ease}" +
+            ".tree-item{appearance:none;font:inherit;flex:1;min-width:0;min-height:34px;border:1px solid transparent;background:transparent;color:light-dark(#1d1e22,#dcdce0);display:flex;align-items:center;gap:9px;padding:6px 11px 6px 7px;margin:4px 0 0 0;box-sizing:border-box;border-radius:9px;cursor:pointer;text-align:start;transition:background-color .14s ease,color .14s ease}" +
             ".tree-item:hover{background:light-dark(rgba(0,0,0,.055),#303030);color:light-dark(#111215,#f0f0f3)}" +
             ".tree-item:active{transform:scale(.995)}" +
             ".tree-item[data-active]{background:light-dark(rgba(0,0,0,.075),#393939);color:light-dark(#111215,#ffffff)}" +
@@ -338,14 +349,14 @@
             ".item-sound{width:6px;height:6px;border-radius:50%;flex-shrink:0;background:#4ac26b}" +
             ".item-fold{font-size:10px;line-height:1;padding:2px 5px;border-radius:999px;flex-shrink:0;color:light-dark(#5a5d66,#a8aab3);background:light-dark(rgba(0,0,0,.06),rgba(255,255,255,.08))}" +
             ".info-wrap{position:fixed;right:16px;bottom:16px;z-index:20}" +
-            ".info-btn{appearance:none;width:28px;height:28px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:transparent;color:light-dark(#6c6e75,#aeaeac);border:none;box-shadow:none;cursor:pointer;transition:color .15s ease}" +
+            ".info-btn{appearance:none;width:20px;height:20px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:transparent;color:light-dark(#6c6e75,#aeaeac);border:none;box-shadow:none;cursor:pointer;transition:color .15s ease}" +
             ".info-wrap:hover .info-btn,.info-btn:focus-visible{background:transparent;border:none;box-shadow:none;color:light-dark(#2c2e33,#ececf0)}" +
-            ".info-tooltip{position:absolute;right:0;bottom:calc(100% + 10px);width:max-content;max-width:min(320px,calc(100vw - 32px));padding:9px 12px;border-radius:10px;font-size:12.5px;line-height:1.45;text-align:start;background:light-dark(#ffffff,#2b2b2e);color:light-dark(#2c2e33,#d8d9de);border:1px solid light-dark(rgba(0,0,0,.1),rgba(255,255,255,.1));box-shadow:0 8px 24px rgba(0,0,0,.28);opacity:0;visibility:hidden;transform:translateY(4px);pointer-events:none;transition:opacity .15s ease,transform .15s ease,visibility .15s ease}" +
+            ".info-tooltip{position:absolute;right:0;bottom:calc(100% + 4px);width:max-content;max-width:calc(100vw - 32px);white-space:pre-line;padding:6px 10px;border-radius:8px;font-size:12px;line-height:1.45;text-align:start;background:light-dark(#e8eaef,#2b2b2e);color:light-dark(#2c2e33,#d8d9de);border:none;box-shadow:none;opacity:0;visibility:hidden;transform:translateY(2px);pointer-events:none;transition:opacity .15s ease,transform .15s ease,visibility .15s ease}" +
             ".info-wrap:hover .info-tooltip,.info-btn:focus-visible+.info-tooltip{opacity:1;visibility:visible;transform:translateY(0)}" +
             ".autocopy-notification,.autocopy-notification.hide{display:none !important;position:fixed !important;width:0 !important;height:0 !important;margin:0 !important;padding:0 !important;overflow:hidden !important;visibility:hidden !important;pointer-events:none !important}";
         const infoIconSvg =
             '<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.25v3.5"/><circle cx="8" cy="4.75" r=".6" fill="currentColor" stroke="none"/></svg>';
-        const html = `<!doctype html><html data-tt-virtual-group="${VIRTUAL_PAGE_VERSION}" data-tt-lang="${safeLang}" lang="${safeLang}" dir="${dir}"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="darkreader-lock"><title>${safePageTitle}</title><style>${css}</style></head><body><main><button type="button" class="source-card" data-tt-jump-opener title="${safeJumpTitle}"><img class="source-favicon" src="${safeIcon}" alt=""><span class="source-title">${safeSourceTitle}</span></button><section class="children-section" data-tt-children-section${childrenHidden}><div class="tree-list" role="tree">${childrenHtml}</div></section></main><div class="info-wrap"><button type="button" class="info-btn" aria-label="${safeNotice}" aria-describedby="tt-info-tip">${infoIconSvg}</button><div id="tt-info-tip" class="info-tooltip" role="tooltip">${safeNotice}</div></div></body></html>`;
+        const html = `<!doctype html><html data-tt-virtual-group="${VIRTUAL_PAGE_VERSION}" data-tt-lang="${safeLang}" lang="${safeLang}" dir="${dir}"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="darkreader-lock"><title>${safePageTitle}</title><style>${css}</style></head><body><main><button type="button" class="source-card" data-tt-jump-opener title="${safeJumpTitle}"><img class="source-favicon" src="${safeIcon}" alt=""><span class="source-title">${safeSourceTitle}</span></button><section class="children-section" data-tt-children-section${childrenHidden}><div class="tree-list" role="tree">${childrenHtml}</div></section></main><div class="info-wrap"><button type="button" class="info-btn" aria-label="${safeNotice}" aria-describedby="tt-info-tip">${infoIconSvg}</button><div id="tt-info-tip" class="info-tooltip" role="tooltip">${safeTooltip}</div></div></body></html>`;
         return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
     };
 
@@ -834,6 +845,7 @@ tab-group[split-view-group][tt-drop-target] .tab-background {
             arrayBufferToBase64,
             VIRTUAL_PAGE_VERSION,
             getVirtualPageMarker,
+            formatNoticeTooltip,
             makeVirtualGroupURI,
             zenUiMenuIcon,
             MENU_ICON_SVGS,
