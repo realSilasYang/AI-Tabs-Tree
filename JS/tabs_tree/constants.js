@@ -479,6 +479,8 @@
     border-inline-start: 2px solid var(--_line-color);
     border-block-end: 2px solid var(--_line-color);
     border-end-start-radius: 11px;
+    /* 抵消 Zen 全局 superellipse(var(--zen-squircle-value))，保持与虚拟父页一致的 11px 正圆弧 */
+    corner-shape: round;
   }
 }
 
