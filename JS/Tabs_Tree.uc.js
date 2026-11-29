@@ -301,6 +301,7 @@
         #activeTab = null;
         #previewTab = null;
         #virtualFrameBridge = null;
+        #delayedSwitchBridge = null;
         #expandingClose = false;
         #expandingRemoveTabs = false;
         #pendingRafs = new Set();
@@ -401,6 +402,7 @@
                 this.#attachOpenAnimationPatch(),
                 this.#attachPreviewHook(),
                 this.#attachVirtualFrameBridge(),
+                this.#attachDelayedSwitchBridge(),
                 this.dnd.attach(),
                 createTreeMenu(this),
                 createShortcuts(this)
@@ -431,6 +433,7 @@
                 }
             }
             this.rebuild();
+            this.#delayedSwitchBridge?.syncAll?.();
             this.#refreshOpenSettingsDocs();
         }
 
@@ -1437,6 +1440,7 @@
             if (!tab) {
                 return;
             }
+            this.#notifyIgnoreVirtualTab(tab);
             const { openerEl, meta } = this.#buildVirtualMeta(tab, state || {});
             this.#virtualMeta.set(tab, meta);
             this.#applyVirtualGroupVisuals(tab, meta);
@@ -2330,20 +2334,20 @@
                         const depth = Math.max(1, Number(item.depth) || 1);
                         const guides = doc.createElement("div");
                         guides.className = "tree-guides";
-                        guides.style.width = `${depth * 22}px`;
+                        guides.style.width = `${depth * 28}px`;
                         const cont = Array.isArray(item.continues) ? item.continues : [];
                         for (let col = 0; col < depth - 1; col++) {
                             if (cont[col]) {
-                                addLine(guides, "tl-full", col * 22 + 10);
+                                addLine(guides, "tl-full", col * 28 + 19);
                             }
                         }
-                        const ownX = (depth - 1) * 22 + 10;
+                        const ownX = (depth - 1) * 28 + 19;
                         if (cont[depth - 1]) {
                             addLine(guides, "tl-full", ownX);
                         }
                         addLine(guides, "tl-elbow", ownX);
                         if (item.stub) {
-                            addLine(guides, "tl-stub", depth * 22 + 10);
+                            addLine(guides, "tl-stub", depth * 28 + 19);
                         }
                         const btn = doc.createElement("button");
                         btn.type = "button";
@@ -2481,6 +2485,198 @@
             };
         }
 
+        /**
+         * 通知「延迟切换到新标签页 (delayed-switch-tab@example.com)」扩展静默忽略虚拟父标签页：
+         * 虚拟父标签虽然以非休眠激活态创建以便立即可见，但其自身只是层级组织载体，不得进入扩展的创建链或自动切换目标。
+         */
+        #notifyIgnoreVirtualTab(tabOrTabs) {
+            this.#delayedSwitchBridge?.notify?.(tabOrTabs);
+        }
+
+        #attachDelayedSwitchBridge() {
+            const TARGET_EXT_ID = "delayed-switch-tab@example.com";
+            if (typeof ChromeUtils === "undefined" || typeof ChromeUtils?.importESModule !== "function") {
+                return () => {};
+            }
+            let ExtensionParent;
+            let BroadcastConduit;
+            try {
+                ({ ExtensionParent } = ChromeUtils.importESModule(
+                    "resource://gre/modules/ExtensionParent.sys.mjs"
+                ));
+                ({ BroadcastConduit } = ChromeUtils.importESModule(
+                    "resource://gre/modules/ConduitsParent.sys.mjs"
+                ));
+            } catch (_) {
+                return () => {};
+            }
+            const apiManager = ExtensionParent?.apiManager;
+            const GlobalManager = ExtensionParent?.GlobalManager;
+            if (!apiManager || !GlobalManager || typeof BroadcastConduit !== "function") {
+                return () => {};
+            }
+
+            let conduit;
+            try {
+                const conduitId =
+                    `${SCRIPT_NAME}:DelayedSwitch:${window.windowGlobalChild?.innerWindowId ?? Date.now()}`;
+                conduit = new BroadcastConduit({}, { id: conduitId, cast: ["RuntimeMessage"] });
+            } catch (_) {
+                return () => {};
+            }
+
+            let extension = null;
+            let stopped = false;
+
+            const resolveTabId = (tab) => {
+                if (!tab?.isConnected || tab.closing) {
+                    return -1;
+                }
+                try {
+                    const id = apiManager.global?.tabTracker?.getId?.(tab);
+                    return Number.isInteger(id) && id >= 0 ? id : -1;
+                } catch (_) {
+                    return -1;
+                }
+            };
+
+            const resolveWindowId = () => {
+                try {
+                    const id = apiManager.global?.windowTracker?.getId?.(window);
+                    return Number.isInteger(id) && id >= 0 ? id : null;
+                } catch (_) {
+                    return null;
+                }
+            };
+
+            const sendIgnorePayload = async (tabs) => {
+                if (stopped || this.#stopped || !extension) {
+                    return;
+                }
+                const list = (Array.isArray(tabs) ? tabs : [tabs]).filter(
+                    (t) => t?.isConnected && !t.closing
+                );
+                if (!list.length) {
+                    return;
+                }
+                const tabIds = [];
+                for (const t of list) {
+                    const id = resolveTabId(t);
+                    if (id >= 0) {
+                        tabIds.push(id);
+                    }
+                }
+                if (!tabIds.length) {
+                    return;
+                }
+                const ext = extension;
+                if (ext.backgroundState !== "running") {
+                    try {
+                        await ext.wakeupBackground?.();
+                    } catch (_) {
+                        return;
+                    }
+                }
+                if (
+                    stopped ||
+                    this.#stopped ||
+                    extension !== ext ||
+                    ext.backgroundState !== "running"
+                ) {
+                    return;
+                }
+                const innerWindowId =
+                    ext.backgroundContext?.browsingContext?.currentWindowContext?.innerWindowId;
+                if (!innerWindowId) {
+                    return;
+                }
+                const payload = {
+                    type: "ignoreTabs",
+                    tabIds,
+                    windowId: resolveWindowId(),
+                };
+                const holder =
+                    typeof StructuredCloneHolder === "function"
+                        ? new StructuredCloneHolder(SCRIPT_NAME, null, payload)
+                        : payload;
+                try {
+                    conduit.castRuntimeMessage("frame", {
+                        query: true,
+                        extensionId: TARGET_EXT_ID,
+                        innerWindowId,
+                        holder,
+                        sender: { id: TARGET_EXT_ID, frameId: 0 },
+                    });
+                } catch (_) {}
+            };
+
+            const syncAllVirtualTabs = () => {
+                const virtualTabs = [];
+                for (const tab of gBrowser.tabs || []) {
+                    if (!tab.closing && tab.hasAttribute?.(ATTR.virtualGroup)) {
+                        virtualTabs.push(tab);
+                    }
+                }
+                if (virtualTabs.length) {
+                    void sendIgnorePayload(virtualTabs);
+                }
+            };
+
+            const detachExtension = () => {
+                try {
+                    extension?.off?.("background-script-started", syncAllVirtualTabs);
+                } catch (_) {}
+                extension = null;
+            };
+
+            const onExtensionReady = (_event, addon) => {
+                if (addon?.id !== TARGET_EXT_ID || extension === addon) {
+                    return;
+                }
+                detachExtension();
+                extension = addon;
+                try {
+                    addon.on?.("background-script-started", syncAllVirtualTabs);
+                } catch (_) {}
+                syncAllVirtualTabs();
+            };
+
+            const onExtensionShutdown = (_event, addon) => {
+                if (addon === extension) {
+                    detachExtension();
+                }
+            };
+
+            this.#delayedSwitchBridge = {
+                notify: (tabOrTabs) => {
+                    if (!stopped) {
+                        void sendIgnorePayload(tabOrTabs);
+                    }
+                },
+                syncAll: syncAllVirtualTabs,
+            };
+
+            try {
+                apiManager.on?.("ready", onExtensionReady);
+                apiManager.on?.("shutdown", onExtensionShutdown);
+                const currentExt = GlobalManager.getExtension?.(TARGET_EXT_ID);
+                if (currentExt) {
+                    onExtensionReady(null, currentExt);
+                }
+            } catch (_) {}
+
+            return () => {
+                stopped = true;
+                this.#delayedSwitchBridge = null;
+                detachExtension();
+                try {
+                    apiManager.off?.("ready", onExtensionReady);
+                    apiManager.off?.("shutdown", onExtensionShutdown);
+                    conduit.close?.();
+                } catch (_) {}
+            };
+        }
+
         /** 为“同一 Essentials / Pinned 来源 + 同一普通标签区”维护单组状态机（首个独立页 / 已生成虚拟父页）。 */
         #getPinnedGroupRecord(opener, section) {
             const tree = this.tree;
@@ -2591,6 +2787,7 @@
             if (opener.id) {
                 groupTab.setAttribute(ATTR.virtualOpener, opener.id);
             }
+            this.#notifyIgnoreVirtualTab(groupTab);
             const meta = {
                 groupTitle,
                 autoTitle: groupTitle,

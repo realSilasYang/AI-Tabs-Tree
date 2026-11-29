@@ -244,7 +244,7 @@
         return btoa(binary);
     };
 
-    const VIRTUAL_PAGE_VERSION = "7";
+    const VIRTUAL_PAGE_VERSION = "8";
     const getVirtualPageMarker = () =>
         encodeURIComponent(
             `data-tt-virtual-group="${VIRTUAL_PAGE_VERSION}" data-tt-lang="${i18n?.locale || "zh-CN"}"`
@@ -262,16 +262,16 @@
                 let guidesHtml = "";
                 for (let col = 0; col < depth - 1; col++) {
                     if (continues[col]) {
-                        guidesHtml += `<span class="tl-full" style="inset-inline-start:${col * 22 + 10}px"></span>`;
+                        guidesHtml += `<span class="tl-full" style="inset-inline-start:${col * 28 + 19}px"></span>`;
                     }
                 }
-                const ownX = (depth - 1) * 22 + 10;
+                const ownX = (depth - 1) * 28 + 19;
                 if (continues[depth - 1]) {
                     guidesHtml += `<span class="tl-full" style="inset-inline-start:${ownX}px"></span>`;
                 }
                 guidesHtml += `<span class="tl-elbow" style="inset-inline-start:${ownX}px"></span>`;
                 if (item.stub) {
-                    guidesHtml += `<span class="tl-stub" style="inset-inline-start:${depth * 22 + 10}px"></span>`;
+                    guidesHtml += `<span class="tl-stub" style="inset-inline-start:${depth * 28 + 19}px"></span>`;
                 }
                 const icon =
                     item.iconUrl && /^data:image\//i.test(item.iconUrl)
@@ -287,7 +287,7 @@
                 const metaHtml =
                     (item.sound ? '<span class="item-sound" aria-hidden="true"></span>' : "") +
                     (item.collapsed ? '<span class="item-fold" aria-hidden="true">•••</span>' : "");
-                return `<div class="tree-row"><div class="tree-guides" style="width:${depth * 22}px">${guidesHtml}</div><button type="button" class="tree-item" data-tt-switch-child="${safeKey}" title="${safeTip}"${activeAttr}${pendingAttr}><img class="item-favicon" src="${escapeHtml(icon)}" alt=""><span class="item-title">${safeTitle}</span>${metaHtml}</button></div>`;
+                return `<div class="tree-row"><div class="tree-guides" style="width:${depth * 28}px">${guidesHtml}</div><button type="button" class="tree-item" data-tt-switch-child="${safeKey}" title="${safeTip}"${activeAttr}${pendingAttr}><img class="item-favicon" src="${escapeHtml(icon)}" alt=""><span class="item-title">${safeTitle}</span>${metaHtml}</button></div>`;
             })
             .join("");
     };
@@ -310,37 +310,37 @@
         const childrenHtml = renderInitialVirtualChildrenHtml(children);
         const childrenHidden = childrenHtml ? "" : " hidden";
         const css =
-            ":root{font-family:system-ui,-apple-system,sans-serif;background:light-dark(#f6f7f9,#1c1c21);color:light-dark(#1d1e22,#ececf0)}" +
+            ":root{font-family:system-ui,-apple-system,sans-serif;background:light-dark(#f6f7f9,#202020);color:light-dark(#1d1e22,#e2e2e2)}" +
             "[hidden]{display:none !important}" +
-            "body{margin:0;min-height:100vh;padding:32px 24px 68px;box-sizing:border-box;display:flex;align-items:center;justify-content:center}" +
-            "main{width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px}" +
-            ".source-card{appearance:none;font:inherit;font-weight:550;display:inline-flex;align-items:center;gap:8px;max-width:min(560px,calc(100vw - 48px));padding:16px 22px;border-radius:14px;background:light-dark(rgba(126,162,135,.18),#3a413f);color:light-dark(#275033,#e2e2e2);border:none;box-shadow:none;text-shadow:none;cursor:pointer;transition:background-color .16s ease,color .16s ease,transform .12s ease}" +
-            ".source-card:hover{background:light-dark(rgba(126,162,135,.28),#47504e);color:light-dark(#1e3f28,#ffffff);border:none;box-shadow:none}" +
-            ".source-card:active{transform:scale(.98)}" +
-            ".source-card:focus-visible,.tree-item:focus-visible,.info-btn:focus-visible{outline:2px solid light-dark(#275033,#8fb595);outline-offset:2px}" +
+            "body{margin:0;min-height:100vh;padding:36px 24px 64px;box-sizing:border-box;display:flex;align-items:center;justify-content:center}" +
+            "main{width:min(380px,calc(100vw - 48px));display:flex;flex-direction:column;align-items:stretch;gap:0}" +
+            ".source-card{appearance:none;font:inherit;width:100%;min-height:36px;display:flex;align-items:center;gap:9px;padding:7px 12px;box-sizing:border-box;border-radius:9px;background:light-dark(#e3e5ea,#464645);color:light-dark(#1d1e22,#e2e2e2);border:1px solid light-dark(rgba(0,0,0,.06),rgba(255,255,255,.055));box-shadow:none;text-shadow:none;text-align:start;cursor:pointer;transition:background-color .15s ease,color .15s ease,transform .12s ease}" +
+            ".source-card:hover{background:light-dark(#d7dae1,#50504f);color:light-dark(#111215,#ffffff)}" +
+            ".source-card:active{transform:scale(.992)}" +
+            ".source-card:focus-visible,.tree-item:focus-visible,.info-btn:focus-visible{outline:2px solid light-dark(#2c2e33,#8f9199);outline-offset:2px}" +
             ".source-card>*,.tree-item>*,.info-btn>*{pointer-events:none}" +
-            ".source-favicon{width:18px;height:18px;flex-shrink:0;border-radius:4px;object-fit:contain;display:block}" +
-            ".source-title{font-size:16px;font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}" +
-            ".children-section{width:min(520px,calc(100vw - 48px));max-height:min(52vh,460px);overflow-y:auto;scrollbar-width:thin;padding:8px;box-sizing:border-box;border-radius:14px;background:light-dark(rgba(0,0,0,.028),rgba(255,255,255,.035));border:1px solid light-dark(rgba(0,0,0,.065),rgba(255,255,255,.07))}" +
+            ".source-favicon{width:16px;height:16px;flex-shrink:0;border-radius:4px;object-fit:contain;display:block}" +
+            ".source-title{flex:1;font-size:13.5px;font-weight:500;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}" +
+            ".children-section{width:100%;max-height:min(62vh,520px);overflow-y:auto;scrollbar-width:thin;padding:0;margin:0;box-sizing:border-box;background:transparent;border:none}" +
             ".tree-list{display:flex;flex-direction:column}" +
-            ".tree-row{position:relative;display:flex;align-items:stretch;min-height:34px}" +
+            ".tree-row{position:relative;display:flex;align-items:stretch;min-height:38px}" +
             ".tree-guides{position:relative;flex-shrink:0;pointer-events:none}" +
-            ".tl-full{position:absolute;top:0;bottom:0;width:2px;background:light-dark(rgba(0,0,0,.16),rgba(255,255,255,.16))}" +
-            ".tl-elbow{position:absolute;top:0;height:17px;width:11px;box-sizing:border-box;border-inline-start:2px solid light-dark(rgba(0,0,0,.16),rgba(255,255,255,.16));border-bottom:2px solid light-dark(rgba(0,0,0,.16),rgba(255,255,255,.16));border-end-start-radius:7px}" +
-            ".tl-stub{position:absolute;top:27px;bottom:0;width:2px;border-radius:999px;background:light-dark(rgba(0,0,0,.16),rgba(255,255,255,.16))}" +
-            ".tree-item{appearance:none;font:inherit;flex:1;min-width:0;border:none;background:transparent;color:inherit;display:flex;align-items:center;gap:8px;padding:6px 10px 6px 3px;margin:1px 0;border-radius:8px;cursor:pointer;text-align:start;transition:background-color .14s ease}" +
-            ".tree-item:hover{background:light-dark(rgba(0,0,0,.055),rgba(255,255,255,.075))}" +
+            ".tl-full{position:absolute;top:0;bottom:0;width:2px;background:light-dark(#cfd2da,#48484f)}" +
+            ".tl-elbow{position:absolute;top:0;height:calc(50% + 2px);width:10px;box-sizing:border-box;border-inline-start:2px solid light-dark(#cfd2da,#48484f);border-bottom:2px solid light-dark(#cfd2da,#48484f);border-end-start-radius:10px}" +
+            ".tl-stub{position:absolute;top:calc(100% - 1px);bottom:0;width:2px;background:light-dark(#cfd2da,#48484f)}" +
+            ".tree-item{appearance:none;font:inherit;flex:1;min-width:0;min-height:34px;border:1px solid transparent;background:transparent;color:light-dark(#1d1e22,#dcdce0);display:flex;align-items:center;gap:9px;padding:6px 11px;margin:4px 0 0 0;box-sizing:border-box;border-radius:9px;cursor:pointer;text-align:start;transition:background-color .14s ease,color .14s ease}" +
+            ".tree-item:hover{background:light-dark(rgba(0,0,0,.055),#303030);color:light-dark(#111215,#f0f0f3)}" +
             ".tree-item:active{transform:scale(.995)}" +
-            ".tree-item[data-active]{background:light-dark(rgba(126,162,135,.16),rgba(143,181,149,.15));color:light-dark(#1e3f28,#e6efe8)}" +
+            ".tree-item[data-active]{background:light-dark(rgba(0,0,0,.075),#393939);color:light-dark(#111215,#ffffff)}" +
             ".tree-item[data-pending] .item-title{opacity:.68}" +
-            ".item-favicon{width:16px;height:16px;flex-shrink:0;border-radius:3px;object-fit:contain;display:block}" +
+            ".item-favicon{width:16px;height:16px;flex-shrink:0;border-radius:4px;object-fit:contain;display:block}" +
             ".item-title{flex:1;min-width:0;font-size:13.5px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
             ".item-sound{width:6px;height:6px;border-radius:50%;flex-shrink:0;background:#4ac26b}" +
             ".item-fold{font-size:10px;line-height:1;padding:2px 5px;border-radius:999px;flex-shrink:0;color:light-dark(#5a5d66,#a8aab3);background:light-dark(rgba(0,0,0,.06),rgba(255,255,255,.08))}" +
             ".info-wrap{position:fixed;right:16px;bottom:16px;z-index:20}" +
-            ".info-btn{appearance:none;width:28px;height:28px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:light-dark(rgba(0,0,0,.05),rgba(255,255,255,.06));color:light-dark(#6c6e75,#aeaeac);border:1px solid light-dark(rgba(0,0,0,.08),rgba(255,255,255,.08));cursor:pointer;transition:background-color .15s ease,color .15s ease,border-color .15s ease}" +
-            ".info-wrap:hover .info-btn,.info-btn:focus-visible{background:light-dark(rgba(0,0,0,.09),rgba(255,255,255,.12));color:light-dark(#2c2e33,#ececf0);border-color:light-dark(rgba(0,0,0,.15),rgba(255,255,255,.16))}" +
-            ".info-tooltip{position:absolute;right:0;bottom:calc(100% + 10px);width:max-content;max-width:min(320px,calc(100vw - 32px));padding:9px 12px;border-radius:10px;font-size:12.5px;line-height:1.45;text-align:start;background:light-dark(#ffffff,#28292e);color:light-dark(#2c2e33,#d8d9de);border:1px solid light-dark(rgba(0,0,0,.1),rgba(255,255,255,.1));box-shadow:0 8px 24px rgba(0,0,0,.28);opacity:0;visibility:hidden;transform:translateY(4px);pointer-events:none;transition:opacity .15s ease,transform .15s ease,visibility .15s ease}" +
+            ".info-btn{appearance:none;width:28px;height:28px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:transparent;color:light-dark(#6c6e75,#aeaeac);border:none;box-shadow:none;cursor:pointer;transition:color .15s ease}" +
+            ".info-wrap:hover .info-btn,.info-btn:focus-visible{background:transparent;border:none;box-shadow:none;color:light-dark(#2c2e33,#ececf0)}" +
+            ".info-tooltip{position:absolute;right:0;bottom:calc(100% + 10px);width:max-content;max-width:min(320px,calc(100vw - 32px));padding:9px 12px;border-radius:10px;font-size:12.5px;line-height:1.45;text-align:start;background:light-dark(#ffffff,#2b2b2e);color:light-dark(#2c2e33,#d8d9de);border:1px solid light-dark(rgba(0,0,0,.1),rgba(255,255,255,.1));box-shadow:0 8px 24px rgba(0,0,0,.28);opacity:0;visibility:hidden;transform:translateY(4px);pointer-events:none;transition:opacity .15s ease,transform .15s ease,visibility .15s ease}" +
             ".info-wrap:hover .info-tooltip,.info-btn:focus-visible+.info-tooltip{opacity:1;visibility:visible;transform:translateY(0)}" +
             ".autocopy-notification,.autocopy-notification.hide{display:none !important;position:fixed !important;width:0 !important;height:0 !important;margin:0 !important;padding:0 !important;overflow:hidden !important;visibility:hidden !important;pointer-events:none !important}";
         const infoIconSvg =
