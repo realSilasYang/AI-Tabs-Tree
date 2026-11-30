@@ -858,7 +858,7 @@
                         x,
                         "elbow",
                         ownColumn === 2,
-                        Math.max(5, Math.round(elbowEnd - (x - 1))),
+                        Math.max(5, Math.round(elbowEnd - (x - 1)) - 0.5),
                     ]);
                 }
             }
@@ -1069,9 +1069,9 @@
             if (childInfo) {
                 this.#metrics.childTabCenter = Math.round(childInfo.center);
             } else if (tabInfo) {
-                // 首个子标签尚未完成重排前，按左内距空白减半的几何偏移即时推算中心，避免首帧错位
+                // 首个子标签尚未完成重排前，按左内距空白微调后的几何偏移即时推算中心，避免首帧错位
                 const halfGap = Math.max(0, (tabInfo.center - tabInfo.bgInset - 8) / 2);
-                this.#metrics.childTabCenter = Math.round(tabInfo.center - halfGap);
+                this.#metrics.childTabCenter = Math.round(tabInfo.center - halfGap + 0.25);
             }
             const lead = group && this.#tree.leadOf(group);
             const groupInfo = lead && iconMetrics(group, lead);
