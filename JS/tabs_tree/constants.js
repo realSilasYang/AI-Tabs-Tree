@@ -244,7 +244,11 @@
         return btoa(binary);
     };
 
-    const VIRTUAL_PAGE_VERSION = "11";
+    const VIRTUAL_ELBOW_MASK = `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="256" viewBox="0 0 14 256"><path d="M1-2V248A7 7 0 0 0 8 255H13" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>'
+    )}")`;
+
+    const VIRTUAL_PAGE_VERSION = "12";
     const getVirtualPageMarker = () =>
         encodeURIComponent(
             `data-tt-virtual-group="${VIRTUAL_PAGE_VERSION}" data-tt-lang="${i18n?.locale || "zh-CN"}"`
@@ -337,10 +341,8 @@
             ".tree-row{position:relative;display:flex;align-items:stretch;min-height:38px}" +
             ".tree-guides{position:relative;flex-shrink:0;pointer-events:none}" +
             ".tl-full{position:absolute;top:0;bottom:0;width:2px;background:light-dark(#cfd2da,#48484f)}" +
-            ".tl-elbow{position:absolute;top:0;height:calc(50% + 1px);width:14px}" +
-            '.tl-elbow::before,.tl-elbow::after{content:"";position:absolute}' +
-            ".tl-elbow::before{inset-block:0;inset-inline-start:0;width:calc(100% - 1px);box-sizing:border-box;border-inline-start:2px solid light-dark(#cfd2da,#48484f);border-bottom:2px solid light-dark(#cfd2da,#48484f);border-end-start-radius:8px;corner-shape:round}" +
-            ".tl-elbow::after{inset-inline-end:0;bottom:0;width:2px;height:2px;border-radius:50%;corner-shape:round;background:light-dark(#cfd2da,#48484f)}" +
+            `.tl-elbow{position:absolute;top:0;height:calc(50% + 1px);width:14px;background:light-dark(#cfd2da,#48484f);mask:${VIRTUAL_ELBOW_MASK} left bottom/14px 256px no-repeat}` +
+            ".tl-elbow:dir(rtl){scale:-1 1}" +
             ".tl-stub{position:absolute;top:calc(100% - 1px);bottom:0;width:2px;background:light-dark(#cfd2da,#48484f)}" +
             ".tree-item{appearance:none;font:inherit;flex:1;min-width:0;min-height:34px;border:1px solid transparent;background:transparent;color:light-dark(#1d1e22,#dcdce0);display:flex;align-items:center;gap:9px;padding:6px 11px 6px 7px;margin:4px 0 0 0;box-sizing:border-box;border-radius:9px;cursor:pointer;text-align:start;transition:background-color .14s ease,color .14s ease}" +
             ".tree-item:hover{background:light-dark(rgba(0,0,0,.055),#303030);color:light-dark(#111215,#f0f0f3)}" +
@@ -467,6 +469,7 @@
   --_line-color: var(--tt-guide-color);
   position: absolute;
   inset-block: 0;
+  overflow: hidden;
   pointer-events: none;
 
   &[lit] {
@@ -475,57 +478,57 @@
   }
 
   &[kind="full"] {
-    border-inline-start: 2px solid var(--_line-color);
+    width: 2px;
   }
 
   &[kind="stub"] {
     top: calc(100% - var(--tt-bg-bottom-inset, 0px) + 1px);
     width: 2px;
-    background: var(--_line-color);
-    border-start-start-radius: 1px;
-    border-start-end-radius: 1px;
-    corner-shape: round;
   }
 
   &[kind="elbow"] {
     bottom: auto;
     height: calc(50% + 1px);
-
-    &::before,
-    &::after {
-      content: "";
-      position: absolute;
-    }
-
-    &::before {
-      inset-block: 0;
-      inset-inline-start: 0;
-      width: calc(100% - 1px);
-      box-sizing: border-box;
-      border-inline-start: 2px solid var(--_line-color);
-      border-block-end: 2px solid var(--_line-color);
-      border-end-start-radius: 8px;
-      /* 抵消 Zen 全局 superellipse(var(--zen-squircle-value))，保持与虚拟父页一致的 8px 正圆弧 */
-      corner-shape: round;
-    }
-
-    &::after {
-      inset-inline-end: 0;
-      inset-block-end: 0;
-      width: 2px;
-      height: 2px;
-      border-radius: 50%;
-      corner-shape: round;
-      background: var(--_line-color);
-    }
   }
 }
 
+.tt-line-svg {
+  position: absolute;
+  inset-inline-start: 0;
+  display: block;
+  pointer-events: none;
+}
+
+.tt-line[kind="full"] > .tt-line-svg {
+  inset-block: 0;
+  height: 100%;
+}
+
+.tt-line[kind="stub"] > .tt-line-svg {
+  inset-block-start: 0;
+}
+
+.tt-line[kind="elbow"] > .tt-line-svg {
+  inset-block-end: 0;
+}
+
+.tt-line[kind="elbow"]:dir(rtl) > .tt-line-svg {
+  scale: -1 1;
+}
+
+.tt-line-svg :is(path, line) {
+  fill: none;
+  stroke: var(--_line-color);
+  stroke-width: 2;
+}
+
+.tt-line-svg path {
+  stroke-linecap: round;
+}
+
 @media not (prefers-reduced-motion: reduce) {
-  .tt-line,
-  .tt-line[kind="elbow"]::before,
-  .tt-line[kind="elbow"]::after {
-    transition: border-color 0.2s ease, background-color 0.2s ease;
+  .tt-line-svg :is(path, line) {
+    transition: stroke 0.2s ease;
   }
 }
 

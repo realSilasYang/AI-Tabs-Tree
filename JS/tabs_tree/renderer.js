@@ -608,6 +608,47 @@
             }
         }
 
+        /** 用统一 stroke-width="2" 的 SVG 矢量为所有引导线绘制一致线宽与光滑圆角端帽。 */
+        #syncLineSvg(el, kind, width) {
+            const svgNS = "http://www.w3.org/2000/svg";
+            const tag = kind === "full" ? "line" : "path";
+            let svg = el.firstElementChild ?? el.children?.[0];
+            let shape = svg && (svg.firstElementChild ?? svg.children?.[0]);
+            if (!svg || svg.localName !== "svg" || !shape || shape.localName !== tag) {
+                svg = document.createElementNS(svgNS, "svg");
+                svg.setAttribute("class", "tt-line-svg");
+                svg.setAttribute("aria-hidden", "true");
+                shape = document.createElementNS(svgNS, tag);
+                svg.append(shape);
+                el.replaceChildren(svg);
+            }
+            if (kind === "full") {
+                setAttr(svg, "width", "2");
+                setAttr(svg, "height", "100%");
+                setAttr(shape, "x1", "1");
+                setAttr(shape, "y1", "0");
+                setAttr(shape, "x2", "1");
+                setAttr(shape, "y2", "100%");
+                return;
+            }
+            if (kind === "stub") {
+                setAttr(svg, "width", "2");
+                setAttr(svg, "height", "64");
+                setAttr(svg, "viewBox", "0 0 2 64");
+                setAttr(shape, "d", "M 1 1 V 64");
+                return;
+            }
+            const svgW = Math.max(5, Number(width) || 5);
+            const svgH = 512;
+            const endX = Math.max(1, svgW - 1);
+            const r = Math.min(7, Math.max(1, endX - 1));
+            const d = `M 1 -2 V ${svgH - 1 - r} A ${r} ${r} 0 0 0 ${1 + r} ${svgH - 1} H ${endX}`;
+            setAttr(svg, "width", String(svgW));
+            setAttr(svg, "height", String(svgH));
+            setAttr(svg, "viewBox", `0 0 ${svgW} ${svgH}`);
+            setAttr(shape, "d", d);
+        }
+
         #lineKeyframes(kind, growing) {
             if (kind === "elbow") {
                 return growing
@@ -947,6 +988,7 @@
                         }
                         newlyAdded.push(el);
                     }
+                    this.#syncLineSvg(el, kind, width);
                     nextActive.push(el);
                 }
 
