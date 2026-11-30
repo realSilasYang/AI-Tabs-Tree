@@ -244,11 +244,17 @@
         return btoa(binary);
     };
 
-    const VIRTUAL_ELBOW_MASK = `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(
-        '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="256" viewBox="0 0 14 256"><path d="M1-2V248A7 7 0 0 0 8 255H13" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>'
+    const VIRTUAL_STUB_MASK = `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="64" viewBox="0 0 2 64"><path d="M1 1V64" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>'
     )}")`;
+    const makeVirtualElbowMask = (w) =>
+        `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+            `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="256" viewBox="0 0 ${w} 256"><path d="M1-2V248A7 7 0 0 0 8 255H${w - 1}" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>`
+        )}")`;
+    const VIRTUAL_ELBOW_MASK_12 = makeVirtualElbowMask(12);
+    const VIRTUAL_ELBOW_MASK_14 = makeVirtualElbowMask(14);
 
-    const VIRTUAL_PAGE_VERSION = "12";
+    const VIRTUAL_PAGE_VERSION = "13";
     const getVirtualPageMarker = () =>
         encodeURIComponent(
             `data-tt-virtual-group="${VIRTUAL_PAGE_VERSION}" data-tt-lang="${i18n?.locale || "zh-CN"}"`
@@ -269,6 +275,7 @@
         if (!Array.isArray(children) || !children.length) {
             return "";
         }
+        const colX = (col) => (col === 0 ? 19 : col * 28 + 17);
         return children
             .map((item) => {
                 const depth = Math.max(1, Number(item.depth) || 1);
@@ -276,16 +283,19 @@
                 let guidesHtml = "";
                 for (let col = 0; col < depth - 1; col++) {
                     if (continues[col]) {
-                        guidesHtml += `<span class="tl-full" style="inset-inline-start:${col * 28 + 19}px"></span>`;
+                        guidesHtml += `<span class="tl-full" style="inset-inline-start:${colX(col)}px"></span>`;
                     }
                 }
-                const ownX = (depth - 1) * 28 + 19;
+                const ownX = colX(depth - 1);
                 if (continues[depth - 1]) {
                     guidesHtml += `<span class="tl-full" style="inset-inline-start:${ownX}px"></span>`;
                 }
-                guidesHtml += `<span class="tl-elbow" style="inset-inline-start:${ownX}px"></span>`;
+                if (!continues[depth - 1] || item.selected) {
+                    const cls = depth >= 2 ? "tl-elbow tl-elbow-deep" : "tl-elbow";
+                    guidesHtml += `<span class="${cls}" style="inset-inline-start:${ownX}px"></span>`;
+                }
                 if (item.stub) {
-                    guidesHtml += `<span class="tl-stub" style="inset-inline-start:${depth * 28 + 19}px"></span>`;
+                    guidesHtml += `<span class="tl-stub" style="inset-inline-start:${colX(depth)}px"></span>`;
                 }
                 const icon =
                     item.iconUrl && /^data:image\//i.test(item.iconUrl)
@@ -298,9 +308,11 @@
                 const safeKey = escapeHtml(item.key || "");
                 const activeAttr = item.selected ? " data-active" : "";
                 const pendingAttr = item.pending ? " data-pending" : "";
+                const foldCount = Number(item.foldCount) || 0;
+                const foldText = foldCount > 99 ? "99+" : foldCount > 0 ? String(foldCount) : "•••";
                 const metaHtml =
                     (item.sound ? '<span class="item-sound" aria-hidden="true"></span>' : "") +
-                    (item.collapsed ? '<span class="item-fold" aria-hidden="true">•••</span>' : "");
+                    (item.collapsed ? `<span class="item-fold" aria-hidden="true">${foldText}</span>` : "");
                 return `<div class="tree-row"><div class="tree-guides" style="width:${depth * 28 + 4}px">${guidesHtml}</div><button type="button" class="tree-item" data-tt-switch-child="${safeKey}" title="${safeTip}"${activeAttr}${pendingAttr}><img class="item-favicon" src="${escapeHtml(icon)}" alt=""><span class="item-title">${safeTitle}</span>${metaHtml}</button></div>`;
             })
             .join("");
@@ -337,14 +349,16 @@
             ".source-favicon{width:16px;height:16px;flex-shrink:0;border-radius:4px;object-fit:contain;display:block}" +
             ".source-title{flex:1;font-size:13.5px;font-weight:500;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}" +
             ".children-section{width:100%;max-height:min(62vh,520px);overflow-y:auto;scrollbar-width:thin;padding:0;margin:0;box-sizing:border-box;background:transparent;border:none}" +
-            ".tree-list{display:flex;flex-direction:column}" +
+            ".tree-list{position:relative;display:flex;flex-direction:column;padding-top:2px}" +
+            `.tree-list::before{content:"";position:absolute;inset-inline-start:19px;top:1px;width:2px;height:1px;pointer-events:none;background:light-dark(#cfd2da,#48484f);mask:${VIRTUAL_STUB_MASK} left top/2px 64px no-repeat}` +
             ".tree-row{position:relative;display:flex;align-items:stretch;min-height:38px}" +
             ".tree-guides{position:relative;flex-shrink:0;pointer-events:none}" +
             ".tl-full{position:absolute;top:0;bottom:0;width:2px;background:light-dark(#cfd2da,#48484f)}" +
-            `.tl-elbow{position:absolute;top:0;height:calc(50% + 1px);width:14px;background:light-dark(#cfd2da,#48484f);mask:${VIRTUAL_ELBOW_MASK} left bottom/14px 256px no-repeat}` +
+            `.tl-elbow{position:absolute;top:0;height:calc(50% + 1px);width:12px;background:light-dark(#cfd2da,#48484f);mask:${VIRTUAL_ELBOW_MASK_12} left bottom/12px 256px no-repeat}` +
+            `.tl-elbow.tl-elbow-deep{width:14px;mask-image:${VIRTUAL_ELBOW_MASK_14};mask-size:14px 256px}` +
             ".tl-elbow:dir(rtl){scale:-1 1}" +
-            ".tl-stub{position:absolute;top:calc(100% - 1px);bottom:0;width:2px;background:light-dark(#cfd2da,#48484f)}" +
-            ".tree-item{appearance:none;font:inherit;flex:1;min-width:0;min-height:34px;border:1px solid transparent;background:transparent;color:light-dark(#1d1e22,#dcdce0);display:flex;align-items:center;gap:9px;padding:6px 11px 6px 7px;margin:4px 0 0 0;box-sizing:border-box;border-radius:9px;cursor:pointer;text-align:start;transition:background-color .14s ease,color .14s ease}" +
+            `.tl-stub{position:absolute;top:calc(100% - 1px);bottom:0;width:2px;background:light-dark(#cfd2da,#48484f);mask:${VIRTUAL_STUB_MASK} left top/2px 64px no-repeat}` +
+            ".tree-item{appearance:none;font:inherit;flex:1;min-width:0;min-height:34px;border:1px solid transparent;background:transparent;color:light-dark(#1d1e22,#dcdce0);display:flex;align-items:center;gap:9px;padding:6px 11px 6px 5px;margin:2px 0;box-sizing:border-box;border-radius:9px;cursor:pointer;text-align:start;transition:background-color .14s ease,color .14s ease}" +
             ".tree-item:hover{background:light-dark(rgba(0,0,0,.055),#303030);color:light-dark(#111215,#f0f0f3)}" +
             ".tree-item:active{transform:scale(.995)}" +
             ".tree-item[data-active]{background:light-dark(rgba(0,0,0,.075),#393939);color:light-dark(#111215,#ffffff)}" +
@@ -352,7 +366,8 @@
             ".item-favicon{width:16px;height:16px;flex-shrink:0;border-radius:4px;object-fit:contain;display:block}" +
             ".item-title{flex:1;min-width:0;font-size:13.5px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
             ".item-sound{width:6px;height:6px;border-radius:50%;flex-shrink:0;background:#4ac26b}" +
-            ".item-fold{font-size:10px;line-height:1;padding:2px 5px;border-radius:999px;flex-shrink:0;color:light-dark(#5a5d66,#a8aab3);background:light-dark(rgba(0,0,0,.06),rgba(255,255,255,.08))}" +
+            ".item-fold{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;height:19px;min-width:19px;padding:0 7px;box-sizing:border-box;border-radius:9999px;corner-shape:round;background:light-dark(rgb(0 0 0 / .065),#2a2a2c);color:light-dark(#57606a,rgb(255 255 255 / .58));font-size:12px;font-weight:normal;font-variant-numeric:tabular-nums;line-height:1}" +
+            ".tree-item[data-active] .item-fold{background:light-dark(rgb(0 0 0 / .08),#242424)}" +
             ".info-wrap{position:fixed;right:16px;bottom:16px;z-index:20}" +
             ".info-btn{appearance:none;width:20px;height:20px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:transparent;color:light-dark(#6c6e75,#aeaeac);border:none;box-shadow:none;cursor:pointer;transition:color .15s ease}" +
             ".info-wrap:hover .info-btn,.info-btn:focus-visible{background:transparent;border:none;box-shadow:none;color:light-dark(#2c2e33,#ececf0)}" +

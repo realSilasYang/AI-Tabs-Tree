@@ -2183,6 +2183,13 @@
                     }
                 }
                 const stub = i + 1 < items.length && depths[i + 1] > depth;
+                const collapsed = tree.isCollapsed(node);
+                let foldCount = 0;
+                if (collapsed) {
+                    for (let j = i + 1; j < items.length && depths[j] > depth; j++) {
+                        foldCount++;
+                    }
+                }
                 const key = String(i);
                 targetMap.set(key, lead);
 
@@ -2233,7 +2240,8 @@
                     iconUrl: iconUrl || CHILD_PAGE_FALLBACK_ICON,
                     selected: members.some((m) => m === selectedTab || m.selected),
                     sound: members.some((m) => m.hasAttribute("soundplaying") && !m.hasAttribute("muted")),
-                    collapsed: tree.isCollapsed(node),
+                    collapsed,
+                    foldCount,
                     pending: members.every((m) => m.hasAttribute("pending")),
                 });
             }
@@ -2538,6 +2546,7 @@
                     const prevScroll = section.scrollTop;
                     section.hidden = items.length === 0;
                     const rows = [];
+                    const colX = (col) => (col === 0 ? 19 : col * 28 + 17);
                     const addLine = (guides, cls, x) => {
                         const line = doc.createElement("span");
                         line.className = cls;
@@ -2554,16 +2563,18 @@
                         const cont = Array.isArray(item.continues) ? item.continues : [];
                         for (let col = 0; col < depth - 1; col++) {
                             if (cont[col]) {
-                                addLine(guides, "tl-full", col * 28 + 19);
+                                addLine(guides, "tl-full", colX(col));
                             }
                         }
-                        const ownX = (depth - 1) * 28 + 19;
+                        const ownX = colX(depth - 1);
                         if (cont[depth - 1]) {
                             addLine(guides, "tl-full", ownX);
                         }
-                        addLine(guides, "tl-elbow", ownX);
+                        if (!cont[depth - 1] || item.selected) {
+                            addLine(guides, depth >= 2 ? "tl-elbow tl-elbow-deep" : "tl-elbow", ownX);
+                        }
                         if (item.stub) {
-                            addLine(guides, "tl-stub", depth * 28 + 19);
+                            addLine(guides, "tl-stub", colX(depth));
                         }
                         const btn = doc.createElement("button");
                         btn.type = "button";
@@ -2598,7 +2609,8 @@
                             const foldBadge = doc.createElement("span");
                             foldBadge.className = "item-fold";
                             foldBadge.setAttribute("aria-hidden", "true");
-                            foldBadge.textContent = "•••";
+                            const foldCount = Number(item.foldCount) || 0;
+                            foldBadge.textContent = foldCount > 99 ? "99+" : foldCount > 0 ? String(foldCount) : "•••";
                             btn.appendChild(foldBadge);
                         }
                         row.appendChild(guides);
