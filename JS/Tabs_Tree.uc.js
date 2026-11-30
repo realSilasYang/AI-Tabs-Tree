@@ -306,6 +306,12 @@
         #delayedSwitchBridge = null;
         #expandingClose = false;
         #expandingRemoveTabs = false;
+        #suppressCloseFlush = 0;
+        #pendingFlushAfterCloseBatch = false;
+        #silentCloseTabs = new WeakSet();
+        #deferredCloseBatches = new WeakMap();
+        #activeCloseBatchParents = new WeakMap();
+        #closeBatchCleanups = new Set();
         #pendingRafs = new Set();
         #cleanups = [];
         #stopped = false;
@@ -546,6 +552,17 @@
                 clearTimeout(timer);
             }
             this.#virtualRepairTimers.clear();
+            for (const release of [...this.#closeBatchCleanups]) {
+                try {
+                    release();
+                } catch (_) {}
+            }
+            this.#closeBatchCleanups.clear();
+            this.#suppressCloseFlush = 0;
+            this.#pendingFlushAfterCloseBatch = false;
+            this.#silentCloseTabs = new WeakSet();
+            this.#deferredCloseBatches = new WeakMap();
+            this.#activeCloseBatchParents = new WeakMap();
             this.#activeTab = null;
             this.#previewTab = null;
             this.#virtualFrameBridge = null;
@@ -561,23 +578,173 @@
             document.documentElement.style.removeProperty("--tt-indent-step");
         }
 
+        /** 在关闭整组批次结束前抑制中间态 #flush，避免选中的折叠父页因后代先关闭而在退场动画前重绘失去折叠角标与连线。 */
+        #runWithSuppressedFlush(fn) {
+            this.#suppressCloseFlush++;
+            try {
+                return fn();
+            } finally {
+                this.#suppressCloseFlush--;
+                if (!this.#suppressCloseFlush && this.#pendingFlushAfterCloseBatch && !this.#stopped) {
+                    this.#pendingFlushAfterCloseBatch = false;
+                    this.scheduleFlush();
+                }
+            }
+        }
+
+        /**
+         * 协调折叠父标签组关闭时的动画隔离：
+         * 1) 若触发 Zen 原生单标签关闭动画，仅让可见父标签播放该动画，所有隐藏子标签跳过 motion 动画并延后至父标签消失后静默卸载，杜绝掉帧卡顿；
+         * 2) 否则（无动画/减弱动效/后台页等）对隐藏子标签强制 animate: false 直接静默移除。
+         */
+        #runCollapsedCloseBatch(descTabs, visibleParents, animate, fn) {
+            const hiddenDesc = descTabs.filter((t) => t && !t.closing);
+            if (!hiddenDesc.length) {
+                return fn();
+            }
+            const parents = visibleParents.filter(
+                (p) =>
+                    p &&
+                    !p.closing &&
+                    !p.hasAttribute(ATTR.hidden) &&
+                    !p.hasAttribute("zen-essential") &&
+                    !p.pinned &&
+                    !p.group?.hasAttribute("split-view-group")
+            );
+            const mgr = window.gZenVerticalTabsManager;
+            const canNativeAnimate =
+                animate !== false &&
+                typeof mgr?.animateItemClose === "function" &&
+                !window.gReduceMotion &&
+                !document.hidden &&
+                !(window.gZenUIManager?.testingEnabled && !window.gZenUIManager?.profilingEnabled) &&
+                parents.length > 0;
+            if (!canNativeAnimate) {
+                for (const d of hiddenDesc) {
+                    this.#silentCloseTabs.add(d);
+                }
+                return this.#runWithSuppressedFlush(fn);
+            }
+
+            let released = false;
+            let safetyTimer = null;
+            let afterTimer = null;
+            let resolvePromise = null;
+            const batch = {
+                parentPromises: [],
+                promise: new Promise((r) => {
+                    resolvePromise = r;
+                }),
+            };
+            const release = () => {
+                if (released) {
+                    return;
+                }
+                released = true;
+                if (safetyTimer !== null) {
+                    clearTimeout(safetyTimer);
+                    safetyTimer = null;
+                }
+                if (afterTimer !== null) {
+                    clearTimeout(afterTimer);
+                    afterTimer = null;
+                }
+                this.#closeBatchCleanups.delete(release);
+                for (const d of hiddenDesc) {
+                    if (this.#deferredCloseBatches.get(d) === batch) {
+                        this.#deferredCloseBatches.delete(d);
+                    }
+                }
+                for (const p of parents) {
+                    if (this.#activeCloseBatchParents.get(p) === batch) {
+                        this.#activeCloseBatchParents.delete(p);
+                    }
+                }
+                resolvePromise();
+            };
+            this.#closeBatchCleanups.add(release);
+            for (const d of hiddenDesc) {
+                this.#deferredCloseBatches.set(d, batch);
+            }
+            for (const p of parents) {
+                this.#activeCloseBatchParents.set(p, batch);
+            }
+            try {
+                return this.#runWithSuppressedFlush(fn);
+            } finally {
+                for (const p of parents) {
+                    if (this.#activeCloseBatchParents.get(p) === batch) {
+                        this.#activeCloseBatchParents.delete(p);
+                    }
+                }
+                if (!batch.parentPromises.length) {
+                    release();
+                } else {
+                    safetyTimer = setTimeout(release, 1500);
+                    Promise.allSettled(batch.parentPromises).then(() => {
+                        if (!released) {
+                            // 等父标签 _endRemoveTab 彻底完成移除，再在下一宏任务卸载隐藏后代
+                            afterTimer = setTimeout(release, 0);
+                        }
+                    });
+                }
+            }
+        }
+
         /**
          * 挂载标签关闭相关补丁：
-         * 1) removeTab / removeTabs：关闭折叠父标签时连带从深到浅静默关闭隐藏子孙，跳过多标签确认框；
+         * 1) removeTab / removeTabs / animateItemClose：关闭折叠父标签时连带静默关闭隐藏子孙（仅父标签播放 Zen 原生消失动画），跳过多标签确认框；
          * 2) _findTabToBlurTo：接管激活页关闭后的后继焦点顺位选择。
          */
         #attachClosePatches() {
             const self = this;
             const handles = [];
 
+            if (typeof window.gZenVerticalTabsManager?.animateItemClose === "function") {
+                handles.push(
+                    patchMethod(
+                        window.gZenVerticalTabsManager,
+                        "animateItemClose",
+                        (orig) => function (aItem, ...rest) {
+                            if (!self.#stopped && aItem) {
+                                const batch = self.#deferredCloseBatches.get(aItem);
+                                if (batch) {
+                                    return batch.promise;
+                                }
+                                if (self.#silentCloseTabs.has(aItem) || aItem.hasAttribute?.(ATTR.hidden)) {
+                                    return Promise.resolve();
+                                }
+                                const parentBatch = self.#activeCloseBatchParents.get(aItem);
+                                const res = orig.call(this, aItem, ...rest);
+                                if (parentBatch && res && typeof res.then === "function") {
+                                    parentBatch.parentPromises.push(res);
+                                }
+                                return res;
+                            }
+                            return orig.call(this, aItem, ...rest);
+                        }
+                    )
+                );
+            }
+
             if (typeof gBrowser.removeTab === "function") {
                 handles.push(
                     patchMethod(gBrowser, "removeTab", (orig) => function (aTab, options = {}) {
+                        if (self.#stopped || !aTab) {
+                            return orig.call(this, aTab, options);
+                        }
                         if (
-                            self.#stopped ||
+                            options?.animate !== false &&
+                            !self.#deferredCloseBatches.has(aTab) &&
+                            (self.#silentCloseTabs.has(aTab) ||
+                                (aTab.hasAttribute?.(ATTR.hidden) &&
+                                    !aTab.hasAttribute?.(ATTR.animating)))
+                        ) {
+                            return orig.call(this, aTab, { ...options, animate: false });
+                        }
+                        if (
                             self.#expandingClose ||
                             options?.inMultiselection ||
-                            !aTab ||
                             aTab.closing ||
                             aTab.pinned
                         ) {
@@ -590,34 +757,39 @@
                                 .membersOf(node)
                                 .some((m) => m !== aTab && !m.closing);
                             if (!matesAlive) {
-                                const descendants = tree.descendantsOf(node);
+                                const descendants = tree.descendantsOf(node, true);
                                 if (descendants.length > 0) {
-                                    // 先从深层后代由下往上关闭，最后关闭父节点本身，直接跳过任何二次确认框
+                                    // 先从深层后代由下往上静默关闭，仅让父节点播放原生消失动画，跳过确认框
                                     const members = tree.membersOf(node);
                                     const nodeTabs =
                                         members.length > 1
                                             ? [...members.filter((m) => m !== aTab), aTab]
                                             : members;
-                                    const allTabs = [
-                                        ...tree.tabsOf(descendants).reverse(),
-                                        ...nodeTabs,
-                                    ];
+                                    const descTabs = tree.tabsOf(descendants).reverse();
+                                    const allTabs = [...descTabs, ...nodeTabs];
                                     const closeWindowPref =
                                         options?.closeWindowWithLastTab ??
                                         (window.gZenWorkspaces?.workspaceEnabled
                                             ? window.gZenWorkspaces.shouldCloseWindow?.()
                                             : undefined);
+                                    const animateClose = options?.animate ?? true;
                                     self.#expandingClose = true;
                                     try {
-                                        return gBrowser.removeTabs(allTabs, {
-                                            animate: options?.animate ?? true,
-                                            suppressWarnAboutClosingWindow: true,
-                                            skipPermitUnload: options?.skipPermitUnload,
-                                            closeWindowWithLastTab: closeWindowPref,
-                                            skipSessionStore: options?.skipSessionStore,
-                                            metricsContext: options?.metricsContext,
-                                            ttAlreadyExpanded: true,
-                                        });
+                                        return self.#runCollapsedCloseBatch(
+                                            descTabs,
+                                            nodeTabs,
+                                            animateClose,
+                                            () =>
+                                                gBrowser.removeTabs(allTabs, {
+                                                    animate: animateClose,
+                                                    suppressWarnAboutClosingWindow: true,
+                                                    skipPermitUnload: options?.skipPermitUnload,
+                                                    closeWindowWithLastTab: closeWindowPref,
+                                                    skipSessionStore: options?.skipSessionStore,
+                                                    metricsContext: options?.metricsContext,
+                                                    ttAlreadyExpanded: true,
+                                                })
+                                        );
                                     } finally {
                                         self.#expandingClose = false;
                                     }
@@ -644,18 +816,28 @@
                             ) {
                                 return orig.call(this, tabs, options);
                             }
-                            const expanded = self.#expandCollapsedInCloseBatch(tabs);
+                            const {
+                                tabs: expanded,
+                                extraDescTabs,
+                                collapsedParents,
+                            } = self.#expandCollapsedInCloseBatch(tabs);
                             if (expanded === tabs) {
                                 return orig.call(this, tabs, options);
                             }
                             self.#expandingRemoveTabs = true;
                             try {
-                                return orig.call(this, expanded, {
-                                    ...options,
-                                    suppressWarnAboutClosingWindow:
-                                        options?.suppressWarnAboutClosingWindow ?? true,
-                                    ttAlreadyExpanded: true,
-                                });
+                                return self.#runCollapsedCloseBatch(
+                                    extraDescTabs,
+                                    collapsedParents,
+                                    options?.animate ?? true,
+                                    () =>
+                                        orig.call(this, expanded, {
+                                            ...options,
+                                            suppressWarnAboutClosingWindow:
+                                                options?.suppressWarnAboutClosingWindow ?? true,
+                                            ttAlreadyExpanded: true,
+                                        })
+                                );
                             } finally {
                                 self.#expandingRemoveTabs = false;
                             }
@@ -747,6 +929,7 @@
             const tree = this.tree;
             const inBatch = new Set(tabs);
             const extraDescTabs = [];
+            const collapsedParents = [];
             let changed = false;
             for (const tab of tabs) {
                 if (!tab || tab.closing || tab.pinned) {
@@ -762,15 +945,28 @@
                 if (matesAlive) {
                     continue;
                 }
-                for (const descTab of tree.tabsOf(tree.descendantsOf(node)).reverse()) {
+                let addedForNode = false;
+                for (const descTab of tree.tabsOf(tree.descendantsOf(node, true)).reverse()) {
                     if (!descTab.closing && !inBatch.has(descTab)) {
                         inBatch.add(descTab);
                         extraDescTabs.push(descTab);
                         changed = true;
+                        addedForNode = true;
+                    }
+                }
+                if (addedForNode) {
+                    for (const m of tree.membersOf(node)) {
+                        if (!m.closing) {
+                            collapsedParents.push(m);
+                        }
                     }
                 }
             }
-            return changed ? [...extraDescTabs, ...tabs] : tabs;
+            return {
+                tabs: changed ? [...extraDescTabs, ...tabs] : tabs,
+                extraDescTabs,
+                collapsedParents,
+            };
         }
 
         /** 浏览器标签生命周期与指针交互总分发器（大量高频率变更均汇入微任务 #flush 批处理）。 */
@@ -3175,7 +3371,6 @@
             const ancestors = waiter
                 ? [...new Set([...waiter.targets, ...baseAncestors])]
                 : baseAncestors;
-            const directChildren = this.#directChildrenOfClosing(node, tab);
             let prevSibId = null;
             let nextSibId = null;
             if (validNode) {
@@ -3197,9 +3392,12 @@
             }
             const needsId =
                 !!tab.id &&
-                (directChildren.length > 0 ||
-                    (this.#closedChildCounts.get(tab.id) ?? 0) > 0 ||
-                    this.#waitingForParent.has(tab.id));
+                ((this.#closedChildCounts.get(tab.id) ?? 0) > 0 ||
+                    this.#waitingForParent.has(tab.id) ||
+                    (!tab.hasAttribute(ATTR.hasChildren) &&
+                        (validNode
+                            ? tree.hasChildren(node)
+                            : this.#directChildrenOfClosing(node, tab).length > 0)));
             this.store.syncBeforeClose(tab, needsId);
         }
 
@@ -4103,6 +4301,10 @@
         }
 
         scheduleFlush() {
+            if (this.#suppressCloseFlush > 0) {
+                this.#pendingFlushAfterCloseBatch = true;
+                return;
+            }
             if (this.#flushQueued || this.#stopped) {
                 return;
             }
@@ -4159,6 +4361,10 @@
         #flush() {
             this.#flushQueued = false;
             if (this.#stopped) {
+                return;
+            }
+            if (this.#suppressCloseFlush > 0) {
+                this.#pendingFlushAfterCloseBatch = true;
                 return;
             }
             const entering = new Set();
@@ -4529,25 +4735,35 @@
             }
             const seen = new Set();
             const tabs = [];
+            const collapsedHidden = [];
+            const collapsedRoots = [];
             for (const r of [...roots].reverse()) {
-                for (const t of [
-                    ...tree.tabsOf(tree.descendantsOf(r)).reverse(),
-                    ...tree.membersOf(r),
-                ]) {
+                const isCollapsedRoot = tree.isCollapsed(r);
+                const rootMembers = tree.membersOf(r);
+                const descTabs = tree.tabsOf(tree.descendantsOf(r, true)).reverse();
+                if (isCollapsedRoot && descTabs.length) {
+                    collapsedRoots.push(...rootMembers.filter((m) => !m.closing));
+                }
+                for (const t of [...descTabs, ...rootMembers]) {
                     if (!seen.has(t) && !t.closing) {
                         seen.add(t);
                         tabs.push(t);
+                        if (isCollapsedRoot && t.hasAttribute(ATTR.hidden)) {
+                            collapsedHidden.push(t);
+                        }
                     }
                 }
             }
             if (tabs.length) {
-                gBrowser.removeTabs(tabs, {
-                    suppressWarnAboutClosingWindow: true,
-                    closeWindowWithLastTab: window.gZenWorkspaces?.workspaceEnabled
-                        ? window.gZenWorkspaces.shouldCloseWindow?.()
-                        : undefined,
-                    ttAlreadyExpanded: true,
-                });
+                this.#runCollapsedCloseBatch(collapsedHidden, collapsedRoots, true, () =>
+                    gBrowser.removeTabs(tabs, {
+                        suppressWarnAboutClosingWindow: true,
+                        closeWindowWithLastTab: window.gZenWorkspaces?.workspaceEnabled
+                            ? window.gZenWorkspaces.shouldCloseWindow?.()
+                            : undefined,
+                        ttAlreadyExpanded: true,
+                    })
+                );
             }
         }
 

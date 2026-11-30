@@ -255,6 +255,14 @@
                     continue;
                 }
                 if (!info.has(el) && !(gBrowser.isTab(el) && info.has(tree.nodeOf(el)))) {
+                    // 正在播放原生关闭退场动画的标签保留当前缩进/折叠角标/树线，避免首帧属性清理触发左跳或角标闪烁
+                    const isClosingEl =
+                        el.closing || (gBrowser.isTabGroup(el) && tree.isTransparent(el));
+                    if (isClosingEl) {
+                        this.#cancelAnimation(el);
+                        this.#cancelFlashAnimation(el);
+                        continue;
+                    }
                     this.#clearComputed(el);
                     this.#removeDecorations(el);
                     this.#renderedElements.delete(el);

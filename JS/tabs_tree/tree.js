@@ -242,7 +242,43 @@
             return ids;
         }
 
-        /** 快速判断节点是否存在直属子节点（优先 O(1) 探测紧邻后继，避免构造整树数组）。 */
+        #targetIdSetOf(node) {
+            const ids = new Set();
+            if (gBrowser.isTab(node)) {
+                if (node.id) {
+                    ids.add(node.id);
+                }
+            } else if (node?.tabs) {
+                for (const t of node.tabs) {
+                    if (t.id) {
+                        ids.add(t.id);
+                    }
+                }
+            }
+            return ids;
+        }
+
+        #hasAnyParentAttr(el) {
+            if (gBrowser.isTab(el)) {
+                return el.hasAttribute(ATTR.parent);
+            }
+            return !!el?.tabs?.some((t) => !t.closing && t.hasAttribute(ATTR.parent));
+        }
+
+        #matchesAnyParentId(el, targetIds) {
+            if (!targetIds.size) {
+                return false;
+            }
+            if (gBrowser.isTab(el)) {
+                const pid = el.getAttribute(ATTR.parent);
+                return !!pid && targetIds.has(pid);
+            }
+            return !!el?.tabs?.some(
+                (t) => !t.closing && targetIds.has(t.getAttribute(ATTR.parent))
+            );
+        }
+
+        /** 快速判断节点是否存在直属子节点（优先 O(1) 探测紧邻后继，再按父 ID 字符串匹配避免全树 getElementById 扫描）。 */
         hasChildren(node) {
             if (!node) {
                 return false;
@@ -251,13 +287,17 @@
             if (next && this.parentOf(next) === node) {
                 return true;
             }
+            const targetIds = this.#targetIdSetOf(node);
+            if (!targetIds.size) {
+                return false;
+            }
             for (const section of this.sections()) {
                 for (const el of section.children) {
                     if (
                         el !== node &&
                         !this.isTransparent(el) &&
-                        this.isNode(el) &&
-                        this.parentOf(el) === node
+                        this.#matchesAnyParentId(el, targetIds) &&
+                        this.isNode(el)
                     ) {
                         return true;
                     }
@@ -266,16 +306,20 @@
             return false;
         }
 
-        /** 按 DOM 顺序返回直接子节点（节点正在关闭时同样适用，避免中间 allNodes 数组分配）。 */
+        /** 按 DOM 顺序返回直接子节点（节点正在关闭时同样适用，按父 ID 字符串先筛，避免无关节点触发 getElementById）。 */
         childrenOf(node) {
             const result = [];
+            const targetIds = this.#targetIdSetOf(node);
+            if (!targetIds.size) {
+                return result;
+            }
             for (const section of this.sections()) {
                 for (const el of section.children) {
                     if (
                         el !== node &&
                         !this.isTransparent(el) &&
-                        this.isNode(el) &&
-                        this.parentOf(el) === node
+                        this.#matchesAnyParentId(el, targetIds) &&
+                        this.isNode(el)
                     ) {
                         result.push(el);
                     }
@@ -284,14 +328,22 @@
             return result;
         }
 
-        /** 按 DOM 顺序返回所有后代节点。 */
-        descendantsOf(node) {
+        /** 按 DOM 顺序返回所有后代节点（sameSectionOnly=true 时仅扫当前工作区，先跳过顶层无父级节点）。 */
+        descendantsOf(node, sameSectionOnly = false) {
             const result = [];
-            for (const section of this.sections()) {
-                for (const el of section.children) {
+            const section = node?.parentElement;
+            const sections =
+                sameSectionOnly && section?.classList?.contains(SECTION_CLASS)
+                    ? [section]
+                    : sameSectionOnly
+                      ? []
+                      : this.sections();
+            for (const sec of sections) {
+                for (const el of sec.children) {
                     if (
                         el !== node &&
                         !this.isTransparent(el) &&
+                        this.#hasAnyParentAttr(el) &&
                         this.isNode(el) &&
                         this.isAncestor(node, el)
                     ) {
