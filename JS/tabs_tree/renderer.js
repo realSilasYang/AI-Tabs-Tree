@@ -17,6 +17,7 @@
         #tree;
         #metrics = {
             tabCenter: 19,
+            childTabCenter: 15,
             tabTwistyInset: 0,
             tabBgInset: 0,
             groupCenter: 19,
@@ -814,7 +815,12 @@
             }
 
             const metrics = this.#metrics;
-            const centerOf = (n) => (gBrowser.isTab(n) ? metrics.tabCenter : metrics.groupCenter);
+            const centerOf = (n) =>
+                gBrowser.isTab(n)
+                    ? n.hasAttribute(ATTR.depth)
+                        ? metrics.childTabCenter
+                        : metrics.tabCenter
+                    : metrics.groupCenter;
             const edgeOf = (n) => (gBrowser.isTab(n) ? metrics.tabBgInset : metrics.groupBgInset);
             const isTab = gBrowser.isTab(node);
             const inset = isTab ? 0 : metrics.groupInset;
@@ -996,42 +1002,46 @@
                     : 0;
                 return { center, twistyInset, bgInset, bgBottomInset };
             };
-            // 单趟挑选用于测量图标中心与背景边距的最佳静态代表标签和分屏容器
-            let idealTab = null;
-            let unselectedTab = null;
-            let anyTab = null;
+            // 单趟分别挑选顶层根标签、带父级子标签与分屏容器的静态代表元素，确保根/子各自对齐图标中心
+            let idealRoot = null;
+            let unselectedRoot = null;
+            let anyRoot = null;
+            let idealChild = null;
+            let unselectedChild = null;
+            let anyChild = null;
             let group = null;
             for (const n of nodes) {
                 if (n.hasAttribute(ATTR.hidden) || n.hasAttribute(ATTR.animating)) {
                     continue;
                 }
                 if (gBrowser.isTab(n)) {
-                    if (!anyTab) {
-                        anyTab = n;
-                    }
-                    if (!n.selected) {
-                        if (!unselectedTab) {
-                            unselectedTab = n;
-                        }
-                        if (
-                            !idealTab &&
-                            !n.hasAttribute("pending") &&
-                            !n.hasAttribute("busy") &&
-                            !n.hasAttribute("soundplaying") &&
-                            !n.matches?.(":hover, :active")
-                        ) {
-                            idealTab = n;
-                        }
+                    const isChild = n.hasAttribute(ATTR.depth);
+                    const isStatic =
+                        !n.selected &&
+                        !n.hasAttribute("pending") &&
+                        !n.hasAttribute("busy") &&
+                        !n.hasAttribute("soundplaying") &&
+                        !n.matches?.(":hover, :active");
+                    if (isChild) {
+                        if (!anyChild) anyChild = n;
+                        if (!n.selected && !unselectedChild) unselectedChild = n;
+                        if (!idealChild && isStatic) idealChild = n;
+                    } else {
+                        if (!anyRoot) anyRoot = n;
+                        if (!n.selected && !unselectedRoot) unselectedRoot = n;
+                        if (!idealRoot && isStatic) idealRoot = n;
                     }
                 } else if (!group) {
                     group = n;
                 }
-                if (idealTab && group) {
+                if (idealRoot && idealChild && group) {
                     break;
                 }
             }
-            const tab = idealTab ?? unselectedTab ?? anyTab;
-            const tabInfo = tab && iconMetrics(tab, tab);
+            const rootTab = idealRoot ?? unselectedRoot ?? anyRoot;
+            const childTab = idealChild ?? unselectedChild ?? anyChild;
+            const tabInfo = rootTab && iconMetrics(rootTab, rootTab);
+            const childInfo = childTab && iconMetrics(childTab, childTab);
             if (tabInfo) {
                 this.#metrics.tabCenter = Math.round(tabInfo.center);
                 this.#metrics.tabTwistyInset = tabInfo.twistyInset;
@@ -1047,6 +1057,13 @@
                 ) {
                     document.documentElement.style.setProperty("--tt-bg-bottom-inset", bottomStr);
                 }
+            }
+            if (childInfo) {
+                this.#metrics.childTabCenter = Math.round(childInfo.center);
+            } else if (tabInfo) {
+                // 首个子标签尚未完成重排前，按左内距空白减半的几何偏移即时推算中心，避免首帧错位
+                const halfGap = Math.max(0, (tabInfo.center - tabInfo.bgInset - 8) / 2);
+                this.#metrics.childTabCenter = Math.round(tabInfo.center - halfGap);
             }
             const lead = group && this.#tree.leadOf(group);
             const groupInfo = lead && iconMetrics(group, lead);

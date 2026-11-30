@@ -414,6 +414,14 @@
   margin-inline-start: calc(var(--zen-folder-indent, 0px) + var(--tt-depth) * var(--tt-indent-step)) !important;
 }
 
+/* 所有有父级标签页的标签页，将内部 favicon 左侧空白减半（跳过分屏瓷砖内置 4px 紧凑边距） */
+:root[zen-sidebar-expanded="true"] #tabbrowser-tabs .tabbrowser-tab[tt-depth]:not([zen-glance-tab], tab-group[split-view-group] .tabbrowser-tab) > .tab-stack > .tab-content {
+  padding-inline-start: max(
+    0px,
+    calc((var(--tab-padding-inline, 8px) + var(--tab-margin-block, 2px) - var(--toolbarbutton-padding-inner, 6px) / 3) / 2)
+  );
+}
+
 /* 新建或恢复的标签页在首帧渲染前就位到目标缩进，抑制 margin-inline-start 从 0 滑入的滞后过渡 */
 :root[zen-sidebar-expanded="true"] #tabbrowser-tabs :is(.tabbrowser-tab, tab-group[split-view-group])[tt-entering]:not([zen-glance-tab]) {
   transition: scale 0.1s ease !important;
