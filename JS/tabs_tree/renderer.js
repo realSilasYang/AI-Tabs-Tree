@@ -497,34 +497,49 @@
             }
         }
 
-        #ensureIconOverlays(tab) {
+        /** 为折叠父标签挂载图标角标/状态点及关闭按钮位置的胶囊计数角标，并保证迁移后的位置幂等。 */
+        #ensureTabOverlays(tab) {
             const icon = tab.querySelector(".tab-icon-stack");
-            if (!icon) {
+            if (icon) {
+                if (!icon.querySelector(".tt-twisty")) {
+                    const twisty = document.createXULElement("image");
+                    twisty.className = "tt-twisty";
+                    const dot = document.createElement("span");
+                    dot.className = "tt-status-dot";
+                    const audio = document.createXULElement("image");
+                    audio.className = "tt-child-audio";
+                    audio.setAttribute("role", "presentation");
+                    icon.append(twisty, dot, audio);
+                } else {
+                    if (!icon.querySelector(".tt-status-dot")) {
+                        const dot = document.createElement("span");
+                        dot.className = "tt-status-dot";
+                        icon.append(dot);
+                    }
+                    if (!icon.querySelector(".tt-child-audio")) {
+                        const audio = document.createXULElement("image");
+                        audio.className = "tt-child-audio";
+                        audio.setAttribute("role", "presentation");
+                        icon.append(audio);
+                    }
+                }
+            }
+            const content = tab.querySelector(".tab-content") || icon;
+            if (!content) {
                 return;
             }
-            if (!icon.querySelector(".tt-twisty")) {
-                const twisty = document.createXULElement("image");
-                twisty.className = "tt-twisty";
-                const badge = document.createElement("span");
+            let badge = tab.querySelector(".tt-count");
+            if (!badge) {
+                badge = document.createElement("span");
                 badge.className = "tt-count";
-                const dot = document.createElement("span");
-                dot.className = "tt-status-dot";
-                const audio = document.createXULElement("image");
-                audio.className = "tt-child-audio";
-                audio.setAttribute("role", "presentation");
-                icon.append(twisty, badge, dot, audio);
-                return;
             }
-            if (!icon.querySelector(".tt-status-dot")) {
-                const dot = document.createElement("span");
-                dot.className = "tt-status-dot";
-                icon.append(dot);
-            }
-            if (!icon.querySelector(".tt-child-audio")) {
-                const audio = document.createXULElement("image");
-                audio.className = "tt-child-audio";
-                audio.setAttribute("role", "presentation");
-                icon.append(audio);
+            const closeAnchor = content.querySelector(".tab-close-button, .tab-reset-button");
+            if (closeAnchor) {
+                if (badge.parentNode !== content || badge.nextElementSibling !== closeAnchor) {
+                    closeAnchor.before(badge);
+                }
+            } else if (badge.parentNode !== content) {
+                content.append(badge);
             }
         }
 
@@ -578,7 +593,7 @@
                 const collapsed = tree.isCollapsed(node) && lead.hasAttribute(ATTR.twisty);
                 const status = collapsed ? (collapsedStatuses.get(node) ?? null) : null;
                 if (status) {
-                    this.#ensureIconOverlays(lead);
+                    this.#ensureTabOverlays(lead);
                 }
                 this.#applyChildStatus(lead, collapsed, status);
             }
@@ -750,7 +765,7 @@
             }
 
             if (count) {
-                this.#ensureIconOverlays(tab);
+                this.#ensureTabOverlays(tab);
                 setAttr(tab, ATTR.twisty, collapsed ? "closed" : "open");
                 const badge = tab.querySelector(".tt-count");
                 const text = count > 99 ? "99+" : String(count);
@@ -1070,36 +1085,36 @@
                     prev.cancel();
                 } catch (_) {}
             }
-            // 仅动画数量徽标的缩放与纯暗色阴影，不修改父图标样式、也不使用亮度/彩色发光
+            // 仅动画数量胶囊的缩放与轻柔暗色阴影脉冲，静止时保持扁平无边框/无阴影
             const anim = badge.animate(
                 [
                     {
                         transform: "scale(1)",
-                        boxShadow: "0 1px 2.5px rgb(0 0 0 / 0.55)",
+                        boxShadow: "none",
                         offset: 0,
                         easing: "cubic-bezier(0.22, 1, 0.36, 1)",
                     },
                     {
-                        transform: "scale(1.55)",
-                        boxShadow: "0 4px 10px 1px rgb(0 0 0 / 0.78)",
+                        transform: "scale(1.28)",
+                        boxShadow: "0 2px 7px rgb(0 0 0 / 0.38)",
                         offset: 0.28,
                         easing: "cubic-bezier(0.37, 0, 0.63, 1)",
                     },
                     {
-                        transform: "scale(1.48)",
-                        boxShadow: "0 3.5px 9px 1px rgb(0 0 0 / 0.74)",
+                        transform: "scale(1.22)",
+                        boxShadow: "0 1.5px 6px rgb(0 0 0 / 0.34)",
                         offset: 0.45,
                         easing: "cubic-bezier(0.25, 0.46, 0.45, 0.94)",
                     },
                     {
-                        transform: "scale(0.95)",
-                        boxShadow: "0 0.5px 1.5px rgb(0 0 0 / 0.45)",
+                        transform: "scale(0.96)",
+                        boxShadow: "0 0.5px 1.5px rgb(0 0 0 / 0.16)",
                         offset: 0.8,
                         easing: "cubic-bezier(0.33, 1, 0.68, 1)",
                     },
                     {
                         transform: "scale(1)",
-                        boxShadow: "0 1px 2.5px rgb(0 0 0 / 0.55)",
+                        boxShadow: "none",
                         offset: 1,
                     },
                 ],

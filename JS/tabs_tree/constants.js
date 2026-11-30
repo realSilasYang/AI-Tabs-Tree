@@ -552,11 +552,10 @@
     scale: 1;
     fill-opacity: 1;
   }
-  & > :not(.tt-twisty, .tt-count, .tt-status-dot, .tt-child-audio) {
+  & > :not(.tt-twisty, .tt-status-dot, .tt-child-audio) {
     opacity: 0 !important;
     scale: 0.76;
   }
-  & > .tt-count,
   & > .tt-status-dot,
   & > .tt-child-audio {
     opacity: 0;
@@ -572,51 +571,86 @@
       rotate 0.2s cubic-bezier(0.22, 1, 0.36, 1),
       fill-opacity 0.15s ease;
   }
+  :root[zen-sidebar-expanded="true"] .tabbrowser-tab[tt-twisty] .tt-count {
+    transition:
+      opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+      scale 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  }
 }
 
+/* 折叠子标签数量胶囊角标（展开模式下位于关闭按钮处，悬停时与关闭按钮互斥切换） */
 .tt-count {
   display: none;
   align-items: center;
   justify-content: center;
-  position: absolute;
-  inset-inline-start: calc(var(--tt-twisty-inset, 0px) + 8px);
-  inset-block-end: -2px;
-  min-width: 12px;
-  height: 12px;
-  padding-inline: 2.5px;
+  flex-shrink: 0;
+  height: 19px;
+  min-width: 19px;
+  padding: 0 7px;
+  margin-inline: 4px 2px;
   box-sizing: border-box;
   border-radius: 9999px;
-  background: #1f1f24;
-  color: #f2f2f5;
-  border: 1px solid rgb(255 255 255 / 0.22);
-  box-shadow: 0 1px 2.5px rgb(0 0 0 / 0.55);
-  font-size: 8px;
-  font-weight: 700;
+  corner-shape: round;
+  background: light-dark(rgb(0 0 0 / 0.065), #2a2a2c);
+  color: light-dark(#57606a, rgb(255 255 255 / 0.58));
+  border: none;
+  box-shadow: none;
+  font-size: 12px;
+  font-weight: normal;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
   text-align: center;
-  opacity: 0;
-  scale: 0.65;
+  white-space: nowrap;
+  user-select: none;
   pointer-events: none;
-}
-
-:root[zen-sidebar-expanded="true"] .tabbrowser-tab[tt-twisty] .tt-count {
-  display: inline-flex;
+  opacity: 0;
+  scale: 0.75;
 }
 
 .tabbrowser-tab[tt-twisty="closed"] .tt-count {
   display: inline-flex;
   opacity: 1;
   scale: 1;
+  @starting-style {
+    opacity: 0;
+    scale: 0.75;
+  }
 }
 
+.tabbrowser-tab[tt-twisty="closed"]:is([selected], [visuallyselected]) .tt-count {
+  background: light-dark(rgb(0 0 0 / 0.08), #242424);
+}
+
+/* 展开侧栏悬停时显示原生关闭/重置按钮、隐藏数量角标；未悬停时保持关闭/重置按钮折叠避免并排 */
+:root[zen-sidebar-expanded="true"] #tabbrowser-tabs :is(
+  .tabbrowser-tab[tt-twisty="closed"]:hover,
+  tab-group[split-view-group]:hover > .tabbrowser-tab[tt-twisty="closed"]
+) .tt-count {
+  display: none;
+}
+
+:root[zen-sidebar-expanded="true"] #tabbrowser-tabs .tabbrowser-tab[tt-twisty="closed"]:not(:hover):not(tab-group[split-view-group]:hover > .tabbrowser-tab) > .tab-stack > .tab-content > :is(.tab-close-button, .tab-reset-button) {
+  visibility: collapse !important;
+}
+
+:root[zen-sidebar-expanded="true"] #tabbrowser-tabs .tabbrowser-tab[tt-twisty="closed"]:not(:hover) .tab-note-icon {
+  margin-inline-end: var(--tab-note-icon-end-margin, 4px);
+}
+
+/* 紧凑窄侧栏模式无行尾按钮槽：悬浮于右下角保持可点击以展开/折叠子树 */
 :root:not([zen-sidebar-expanded="true"]) .tabbrowser-tab[tt-twisty="closed"] .tt-count {
+  position: absolute;
+  inset-inline-end: -1px;
+  inset-block-end: -1px;
+  z-index: 3;
+  height: 14px;
+  min-width: 14px;
+  padding: 0 4.5px;
+  margin: 0;
+  font-size: 9.5px;
+  background: light-dark(#e9eaee, #242424);
   pointer-events: auto;
   cursor: pointer;
-}
-
-.tabbrowser-tab[tt-twisty="closed"]:is([tt-child-status~="sound"], [tt-child-status~="blocked"]) .tt-count {
-  inset-block-end: -4px;
-  z-index: 3;
 }
 
 .tt-status-dot {

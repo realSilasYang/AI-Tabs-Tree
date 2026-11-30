@@ -3915,12 +3915,19 @@
                 return;
             }
             const tab = event.target.closest?.(`.tabbrowser-tab[${ATTR.twisty}]`);
-            const icon = event.target.closest?.(".tab-icon-stack");
-            if (!tab || !icon || !tab.contains(icon)) {
+            if (!tab) {
                 return;
             }
-            if (!isSidebarExpanded() && !event.target.closest?.(".tt-count")) {
-                return;
+            if (isSidebarExpanded()) {
+                const icon = event.target.closest?.(".tab-icon-stack");
+                if (!icon || !tab.contains(icon)) {
+                    return;
+                }
+            } else {
+                const badge = event.target.closest?.(".tt-count");
+                if (!badge || !tab.contains(badge)) {
+                    return;
+                }
             }
             event.stopPropagation();
             event.preventDefault();
@@ -3951,7 +3958,7 @@
             // 图标区已由单击切换折叠接管，按钮/重命名输入框保持原生交互
             if (
                 target.closest(
-                    ".tab-icon-stack, .tab-close-button, .tab-reset-button, .tab-reset-pin-button, .tab-audio-button, .tab-note-icon, .tab-editor-container, #tab-label-input, button, moz-button, input"
+                    ".tab-icon-stack, .tt-count, .tab-close-button, .tab-reset-button, .tab-reset-pin-button, .tab-audio-button, .tab-note-icon, .tab-editor-container, #tab-label-input, button, moz-button, input"
                 )
             ) {
                 return;
