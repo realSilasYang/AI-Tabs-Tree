@@ -476,7 +476,7 @@
   }
 
   &[kind="stub"] {
-    top: calc(100% - var(--tt-bg-bottom-inset, 0px));
+    top: calc(100% - var(--tt-bg-bottom-inset, 0px) + 1px);
     border-inline-start: 2px solid var(--_line-color);
   }
 
