@@ -244,7 +244,7 @@
         return btoa(binary);
     };
 
-    const VIRTUAL_PAGE_VERSION = "9";
+    const VIRTUAL_PAGE_VERSION = "10";
     const getVirtualPageMarker = () =>
         encodeURIComponent(
             `data-tt-virtual-group="${VIRTUAL_PAGE_VERSION}" data-tt-lang="${i18n?.locale || "zh-CN"}"`
@@ -337,7 +337,7 @@
             ".tree-row{position:relative;display:flex;align-items:stretch;min-height:38px}" +
             ".tree-guides{position:relative;flex-shrink:0;pointer-events:none}" +
             ".tl-full{position:absolute;top:0;bottom:0;width:2px;background:light-dark(#cfd2da,#48484f)}" +
-            ".tl-elbow{position:absolute;top:0;height:calc(50% + 1px);width:14px;box-sizing:border-box;border-inline-start:2px solid light-dark(#cfd2da,#48484f);border-bottom:2px solid light-dark(#cfd2da,#48484f);border-end-start-radius:11px}" +
+            ".tl-elbow{position:absolute;top:0;height:calc(50% + 1px);width:14px;box-sizing:border-box;border-inline-start:2px solid light-dark(#cfd2da,#48484f);border-bottom:2px solid light-dark(#cfd2da,#48484f);border-end-start-radius:8px;corner-shape:round}" +
             ".tl-stub{position:absolute;top:calc(100% - 1px);bottom:0;width:2px;background:light-dark(#cfd2da,#48484f)}" +
             ".tree-item{appearance:none;font:inherit;flex:1;min-width:0;min-height:34px;border:1px solid transparent;background:transparent;color:light-dark(#1d1e22,#dcdce0);display:flex;align-items:center;gap:9px;padding:6px 11px 6px 7px;margin:4px 0 0 0;box-sizing:border-box;border-radius:9px;cursor:pointer;text-align:start;transition:background-color .14s ease,color .14s ease}" +
             ".tree-item:hover{background:light-dark(rgba(0,0,0,.055),#303030);color:light-dark(#111215,#f0f0f3)}" +
@@ -478,8 +478,8 @@
     box-sizing: border-box;
     border-inline-start: 2px solid var(--_line-color);
     border-block-end: 2px solid var(--_line-color);
-    border-end-start-radius: 11px;
-    /* 抵消 Zen 全局 superellipse(var(--zen-squircle-value))，保持与虚拟父页一致的 11px 正圆弧 */
+    border-end-start-radius: 8px;
+    /* 抵消 Zen 全局 superellipse(var(--zen-squircle-value))，保持与虚拟父页一致的 8px 正圆弧 */
     corner-shape: round;
   }
 }
