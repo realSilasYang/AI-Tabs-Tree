@@ -16,22 +16,26 @@
     class Store {
         #saved = new WeakMap();
         #restoredAncestors = new WeakMap();
+        #restoredWaiting = new WeakMap();
         #duplicateClones = new WeakMap();
         #onRemoteChange;
         #getAncestors;
         #onVirtualRestore;
         #getVirtualMeta;
+        #getWaitingTargets;
 
         constructor(
             onRemoteChange,
             getAncestors = null,
             onVirtualRestore = null,
-            getVirtualMeta = null
+            getVirtualMeta = null,
+            getWaitingTargets = null
         ) {
             this.#onRemoteChange = onRemoteChange;
             this.#getAncestors = getAncestors;
             this.#onVirtualRestore = onVirtualRestore;
             this.#getVirtualMeta = getVirtualMeta;
+            this.#getWaitingTargets = getWaitingTargets;
         }
 
         consumeDuplicateClone(tab) {
@@ -44,6 +48,34 @@
             return this.#restoredAncestors.get(tab) ?? [];
         }
 
+        waitingOf(tab) {
+            return this.#restoredWaiting.get(tab) ?? [];
+        }
+
+        #normalizeIdList(list, excludeId = null) {
+            if (!Array.isArray(list) || !list.length) {
+                return [];
+            }
+            return [
+                ...new Set(
+                    list.filter((a) => typeof a === "string" && a.length > 0 && a !== excludeId)
+                ),
+            ];
+        }
+
+        /** 若目标 ID 仍挂在正播放关闭退场动画的旧标签上，提前剥离其 DOM ID 以免阻塞立即恢复。 */
+        #reclaimClosingDomId(doc, id, ownerTab) {
+            const existing = id ? doc?.getElementById?.(id) : null;
+            if (existing && existing !== ownerTab && existing.closing) {
+                existing.removeAttribute?.("id");
+                if (existing.id) {
+                    existing.id = "";
+                }
+                return null;
+            }
+            return existing;
+        }
+
         /** 序列化单个标签页的树状态（无任何树关系、非折叠且非虚拟父页时直接返回空串以跳过写盘）。 */
         stateOf(tab) {
             const parent = tab.getAttribute(ATTR.parent);
@@ -51,17 +83,31 @@
             const isParent = tab.hasAttribute(ATTR.hasChildren);
             const virtual = tab.hasAttribute(ATTR.virtualGroup);
             const inGroup = !!tab.group;
-            if (!parent && !collapsed && !isParent && !virtual && !inGroup) {
+            const waiting = this.#normalizeIdList(this.#getWaitingTargets?.(tab), parent);
+            if (!parent && !collapsed && !isParent && !virtual && !inGroup && !waiting.length) {
                 return "";
             }
             const virtualOpener = virtual ? (tab.getAttribute(ATTR.virtualOpener) || null) : null;
             // 仅在存在直接父节点或隶属分屏组时回溯祖先链，避免对大量顶层平铺标签执行无谓查树与 Set 分配
             const ancestors = parent || inGroup ? (this.#getAncestors?.(tab) ?? []) : [];
-            const id = tab.id && (parent || collapsed || isParent || virtual) ? tab.id : null;
-            if (!id && !parent && !collapsed && !virtual && ancestors.length <= 1) {
+            const id =
+                tab.id && (parent || collapsed || isParent || virtual || waiting.length > 0)
+                    ? tab.id
+                    : null;
+            if (
+                !id &&
+                !parent &&
+                !collapsed &&
+                !virtual &&
+                ancestors.length <= 1 &&
+                !waiting.length
+            ) {
                 return "";
             }
             const payload = { id, parent: parent || null, collapsed };
+            if (waiting.length) {
+                payload.waiting = waiting;
+            }
             if (ancestors.length > 1) {
                 payload.ancestors = ancestors;
             }
@@ -115,16 +161,16 @@
                 state = value ? JSON.parse(value) : {};
             } catch (_) {}
             const prevId = tab.id;
-            const existingOriginal = state.id ? document.getElementById(state.id) : null;
+            const existingOriginal = this.#reclaimClosingDomId(document, state.id, tab);
             const isLiveDuplicate = Boolean(
                 existingOriginal && existingOriginal !== tab && !existingOriginal.closing
             );
-            // ZenWindowSync 在 TabOpen 阶段会先赋新 ID；只要旧 ID 在当前窗口尚未被占用（非复制标签页）就还原之
+            // ZenWindowSync 在 TabOpen 阶段会先赋新 ID；只要当前窗口尚无存活的同 ID 原标签（非复制标签页）就还原之
             if (state.id && prevId !== state.id && !existingOriginal) {
                 const mirrors = prevId ? [...this.#mirrorsOf(tab)] : [];
                 tab.id = state.id;
                 for (const mirror of mirrors) {
-                    if (!mirror.ownerDocument.getElementById(state.id)) {
+                    if (!this.#reclaimClosingDomId(mirror.ownerDocument, state.id, mirror)) {
                         mirror.id = state.id;
                     }
                 }
@@ -141,6 +187,7 @@
                     tab.removeAttribute(ATTR.virtualOpener);
                     tab.removeAttribute(ATTR.virtualFallbackIcon);
                     this.#restoredAncestors.delete(tab);
+                    this.#restoredWaiting.delete(tab);
                     try {
                         SessionStore.deleteCustomTabValue(tab, STORE_KEY);
                     } catch (_) {}
@@ -154,17 +201,19 @@
             } else {
                 tab.removeAttribute(ATTR.parent);
             }
-            const ancestors = Array.isArray(state.ancestors)
-                ? [
-                      ...new Set(
-                          [state.parent, ...state.ancestors].filter(
-                              (a) => typeof a === "string" && a.length > 0
-                          )
-                      ),
-                  ]
-                : state.parent
-                  ? [state.parent]
-                  : [];
+            const waiting = isLiveDuplicate
+                ? []
+                : this.#normalizeIdList(state.waiting, state.parent);
+            if (waiting.length) {
+                this.#restoredWaiting.set(tab, waiting);
+            } else {
+                this.#restoredWaiting.delete(tab);
+            }
+            const ancestors = this.#normalizeIdList([
+                ...waiting,
+                state.parent,
+                ...(Array.isArray(state.ancestors) ? state.ancestors : []),
+            ]);
             if (ancestors.length) {
                 this.#restoredAncestors.set(tab, ancestors);
             } else {

@@ -242,7 +242,8 @@
             () => this.scheduleFlush(),
             (tab) => this.#ancestorIdsForStore(tab),
             (tab, state) => this.#onVirtualRestore(tab, state),
-            (tab) => this.#getVirtualMeta(tab, false)
+            (tab) => this.#getVirtualMeta(tab, false),
+            (tab) => this.#waitingTargetsForStore(tab)
         );
         dnd = new DragAndDrop(
             this.tree,
@@ -414,6 +415,24 @@
             }
             for (const tab of gBrowser.tabs) {
                 this.store.pull(tab);
+            }
+            // 会话重启后若仍保留“等待已关闭父节点撤销还原”的提升子节点，为其续种内存等待队列
+            for (const tab of gBrowser.tabs) {
+                const waiting = this.store.waitingOf(tab);
+                if (!waiting.length) {
+                    continue;
+                }
+                const node = this.tree.nodeOf(tab);
+                if (!this.tree.isNode(node) || this.#waiterEntry.has(node)) {
+                    continue;
+                }
+                const missing = waiting.filter((id) => {
+                    const el = document.getElementById(id);
+                    return !el || el.closing;
+                });
+                if (missing.length) {
+                    this.#deferWaiter(node, missing, null, this.tree.parentIdOf(node) ?? null);
+                }
             }
             for (const node of this.tree.allNodes()) {
                 if (node.hasAttribute(ATTR.virtualGroup)) {
@@ -3019,11 +3038,86 @@
         }
 
         #ancestorIdsForStore(tab) {
-            const node = this.tree.nodeOf(tab);
-            if (!this.tree.isNode(node)) {
+            const tree = this.tree;
+            const node = tree.nodeOf(tab);
+            if (tree.isNode(node)) {
+                return tree.ancestorIdsOf(node);
+            }
+            const parentId = tab?.getAttribute?.(ATTR.parent) || null;
+            if (!parentId) {
                 return [];
             }
-            return this.tree.ancestorIdsOf(node);
+            const parentTab = document.getElementById(parentId);
+            const parentNode = parentTab && gBrowser.isTab(parentTab) ? tree.nodeOf(parentTab) : null;
+            return parentNode && tree.isNode(parentNode)
+                ? [parentId, ...tree.ancestorIdsOf(parentNode)].slice(0, C.MAX_PERSISTENT_ANCESTORS)
+                : [parentId];
+        }
+
+        /** 返回节点仍有效匹配当前 parentId 的激活等待队列条目。 */
+        #getActiveWaiter(node, currentParentId = this.tree.parentIdOf(node) ?? null) {
+            if (!node) {
+                return null;
+            }
+            const entry = this.#waiterEntry.get(node);
+            if (!entry || (currentParentId ?? null) !== (entry.attachedId ?? null)) {
+                return null;
+            }
+            return entry;
+        }
+
+        /** 兼容单独标签与分屏末位关闭场景，统一读取当前匹配的激活等待队列条目。 */
+        #getActiveWaiterForTab(node, tab, currentParentId) {
+            return (
+                this.#getActiveWaiter(node, currentParentId) ??
+                (node !== tab ? this.#getActiveWaiter(tab, currentParentId) : null)
+            );
+        }
+
+        /** 供 Store 读取某标签页正在等待回归的更近已关闭祖先 ID 列表。 */
+        #waitingTargetsForStore(tab) {
+            const node = this.tree.nodeOf(tab);
+            const currentParentId = this.#closingParentIdOf(node, tab);
+            const entry = this.#getActiveWaiterForTab(node, tab, currentParentId);
+            return entry?.targets?.length ? [...entry.targets] : [];
+        }
+
+        /** 获取节点当前对外父 ID（兼容分屏末位标签已标 closing 导致 membersOf 为空）。 */
+        #closingParentIdOf(node, tab) {
+            const id = this.tree.isNode(node) ? this.tree.parentIdOf(node) : null;
+            return id ?? (tab?.getAttribute?.(ATTR.parent) || null);
+        }
+
+        /** 收集即将关闭节点当下仍存活的直属子节点，供销毁前提升与跨关闭等待重收编复用。 */
+        #directChildrenOfClosing(node, tab) {
+            const tree = this.tree;
+            const children = node ? tree.childrenOf(node) : [];
+            if (tab && tab !== node) {
+                const seen = new Set(children);
+                for (const child of tree.childrenOf(tab)) {
+                    if (!seen.has(child)) {
+                        seen.add(child);
+                        children.push(child);
+                    }
+                }
+            }
+            return children;
+        }
+
+        #closingIdsOf(tab, children) {
+            const ids = [];
+            if (tab?.id) {
+                ids.push(tab.id);
+            }
+            if (children?.length) {
+                for (const child of children) {
+                    const refId = this.tree.parentIdOf(child);
+                    if (refId && !ids.includes(refId)) {
+                        ids.push(refId);
+                    }
+                }
+            }
+            return ids;
         }
 
         #recordClosedMeta(entry) {
@@ -3075,14 +3169,13 @@
             const tree = this.tree;
             const node = tree.nodeOf(tab);
             const validNode = tree.isNode(node);
-            const parentId =
-                (validNode ? tree.parentIdOf(node) : null) ??
-                (tab.getAttribute(ATTR.parent) || null);
-            const ancestors = validNode
-                ? tree.ancestorIdsOf(node)
-                : parentId
-                  ? [parentId]
-                  : [];
+            const parentId = this.#closingParentIdOf(node, tab);
+            const baseAncestors = this.#ancestorIdsForStore(tab);
+            const waiter = this.#getActiveWaiterForTab(node, tab, parentId);
+            const ancestors = waiter
+                ? [...new Set([...waiter.targets, ...baseAncestors])]
+                : baseAncestors;
+            const directChildren = this.#directChildrenOfClosing(node, tab);
             let prevSibId = null;
             let nextSibId = null;
             if (validNode) {
@@ -3104,7 +3197,8 @@
             }
             const needsId =
                 !!tab.id &&
-                ((this.#closedChildCounts.get(tab.id) ?? 0) > 0 ||
+                (directChildren.length > 0 ||
+                    (this.#closedChildCounts.get(tab.id) ?? 0) > 0 ||
                     this.#waitingForParent.has(tab.id));
             this.store.syncBeforeClose(tab, needsId);
         }
@@ -3307,9 +3401,40 @@
                     member.toggleAttribute(ATTR.collapsed, collapsed);
                 }
             } else {
-                this.#clearWaiter(tree.nodeOf(tab));
+                const node = tree.nodeOf(tab);
+                const parentId = this.#closingParentIdOf(node, tab);
+                const children = this.#directChildrenOfClosing(node, tab);
+                const closedIds = this.#closingIdsOf(tab, children);
+                const parentWaiter = this.#getActiveWaiterForTab(node, tab, parentId);
+                const parentWaiterTargets = parentWaiter?.targets ?? [];
+                this.#clearWaiter(node);
                 this.#clearWaiter(tab);
-                tree.promoteAllChildren(tab);
+                // 展开态关闭父标签时：先让直属存活子标签上提一级保持树不散架，同时登记原父节点等待队列以便撤销关闭时原位重收编
+                for (let i = 0; i < children.length; i++) {
+                    const child = children[i];
+                    const childWaiter = this.#getActiveWaiter(child);
+                    const targets = [
+                        ...(childWaiter?.targets ?? []),
+                        ...closedIds,
+                        ...parentWaiterTargets,
+                    ];
+                    const childId = tree.leadOf(child)?.id ?? null;
+                    const prevChildId = i > 0 ? (tree.leadOf(children[i - 1])?.id ?? null) : null;
+                    const nextChildId =
+                        i + 1 < children.length ? (tree.leadOf(children[i + 1])?.id ?? null) : null;
+                    const baseMeta = childWaiter?.meta;
+                    const metaOverride = baseMeta
+                        ? {
+                              ...baseMeta,
+                              prevSibId: baseMeta.prevSibId ?? prevChildId,
+                              nextSibId: baseMeta.nextSibId ?? nextChildId,
+                          }
+                        : childId || prevChildId || nextChildId
+                          ? { id: childId, prevSibId: prevChildId, nextSibId: nextChildId }
+                          : null;
+                    tree.setParentId(child, parentId);
+                    this.#deferWaiter(child, targets, metaOverride, parentId);
+                }
             }
             this.scheduleFlush();
         }
@@ -3671,7 +3796,7 @@
                     !!existingWaiter &&
                     (parentId ?? null) === (existingWaiter.attachedId ?? null);
 
-                // 按优先级从近到远汇总候选祖先 ID：正在等待的更近祖先 > 直接 parentId > 持久化长辈名单
+                // 按优先级从近到远汇总候选祖先 ID：活跃/持久化的更近等待祖先 > 直接 parentId > 持久化长辈名单
                 const ancestors = [];
                 const seenAnc = new Set();
                 const ownIds = new Set(tree.membersOf(node).map((m) => m.id).filter(Boolean));
@@ -3684,6 +3809,11 @@
                 if (waiterActive) {
                     for (const id of existingWaiter.targets) {
                         pushAnc(id);
+                    }
+                }
+                for (const m of tree.membersOf(node)) {
+                    for (const w of this.store.waitingOf(m)) {
+                        pushAnc(w);
                     }
                 }
                 pushAnc(parentId);
@@ -3716,7 +3846,7 @@
                 for (let k = 0; k < ancestors.length; k++) {
                     const candId = ancestors[k];
                     const candTab = document.getElementById(candId);
-                    if (!candTab) {
+                    if (!candTab || candTab.closing) {
                         closerMissingIds.push(candId);
                         continue;
                     }
