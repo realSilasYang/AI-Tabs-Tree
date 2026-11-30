@@ -613,6 +613,10 @@
     opacity: 0 !important;
     scale: 0.76;
   }
+  /* SuperPins 等用户样式可覆盖休眠 favicon 的透明度。隐藏图标时保留其占位。 */
+  & > .tab-icon-image[pending] {
+    visibility: hidden;
+  }
   & > .tt-status-dot,
   & > .tt-child-audio {
     opacity: 0;

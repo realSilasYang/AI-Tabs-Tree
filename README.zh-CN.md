@@ -76,8 +76,6 @@ Sine 用户可直接前往 **设置 → Sine Mods → 标签页树** 调整全�
 | `sine.tabs-tree.statusDot` | `true` / `false` | 在折叠父标签图标旁显示后台子标签的声音播放与提醒状态点。默认：`true`。 |
 | `cmi-Switch-Icon-Package` | `0` 关闭 · `1` FluentUI · `2` ZenUI | 与 [Context-Menu-Icons](https://github.com/Starry-AXQG/Context-Menu-Icons) 自动联动：`0` 时隐藏菜单图标，`2` 时同步 ZenUI 线宽风格。 |
 
-> 旧版本 `sine.01-yang-mods.Tabs_Tree.*` 配置会在首次启动时自动无损迁移至 `sine.tabs-tree.*`。
-
 ---
 
 ## 🌍 多语言支持

@@ -76,8 +76,6 @@ Sine users can configure all options directly in **Settings → Sine Mods → Ta
 | `sine.tabs-tree.statusDot` | `true` / `false` | Show audio/blocked/attention indicator dots on collapsed parent icons. Default: `true`. |
 | `cmi-Switch-Icon-Package` | `0` off · `1` FluentUI · `2` ZenUI | Optional integration with [Context-Menu-Icons](https://github.com/Starry-AXQG/Context-Menu-Icons): hides submenu icons when `0` and matches ZenUI stroke weight when `2`. |
 
-> Existing preferences previously stored under `sine.01-yang-mods.Tabs_Tree.*` are automatically migrated to `sine.tabs-tree.*` on startup.
-
 ---
 
 ## 🌍 Localization

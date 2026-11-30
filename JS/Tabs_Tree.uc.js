@@ -4915,51 +4915,6 @@
         return !destroyed && enabled && token === generation && !window.closed;
     }
 
-    // 将历史上隶属 01-yang-mods 的配置迁移到独立模组前缀 sine.tabs-tree.*
-    function migrateLegacyPrefs() {
-        const legacyPrefix = "sine.01-yang-mods.Tabs_Tree.";
-        try {
-            const oldDepthKey = `${legacyPrefix}maxDepth`;
-            const oldDepthType = Services.prefs.getPrefType?.(oldDepthKey);
-            if (
-                oldDepthType > 0 &&
-                Services.prefs.prefHasUserValue?.(oldDepthKey) &&
-                !Services.prefs.prefHasUserValue?.(PREF_MAX_DEPTH)
-            ) {
-                const rawVal =
-                    oldDepthType === Services.prefs.PREF_STRING
-                        ? Services.prefs.getStringPref?.(oldDepthKey, "")
-                        : String(Services.prefs.getIntPref?.(oldDepthKey, DEFAULT_MAX_DEPTH));
-                if (/^\d+$/.test(String(rawVal))) {
-                    Services.prefs.setStringPref?.(PREF_MAX_DEPTH, String(rawVal));
-                }
-            }
-            for (const opt of ["virtualGroup", "virtualDestroyOnEmpty", "dblclickToggle", "statusDot"]) {
-                const oldKey = `${legacyPrefix}opt.${opt}`;
-                const newKey = `${PREF_BRANCH}${opt}`;
-                if (
-                    Services.prefs.getPrefType?.(oldKey) === Services.prefs.PREF_BOOL &&
-                    Services.prefs.prefHasUserValue?.(oldKey) &&
-                    !Services.prefs.prefHasUserValue?.(newKey)
-                ) {
-                    Services.prefs.setBoolPref?.(newKey, Services.prefs.getBoolPref(oldKey, true));
-                }
-            }
-            for (const oldKey of [
-                `${legacyPrefix}enabled`,
-                `${legacyPrefix}maxDepth`,
-                `${legacyPrefix}opt.virtualGroup`,
-                `${legacyPrefix}opt.virtualDestroyOnEmpty`,
-                `${legacyPrefix}opt.dblclickToggle`,
-                `${legacyPrefix}opt.statusDot`,
-            ]) {
-                if (Services.prefs.prefHasUserValue?.(oldKey)) {
-                    Services.prefs.clearUserPref?.(oldKey);
-                }
-            }
-        } catch (_) {}
-    }
-
     function start() {
         if (destroyed || enabled || window.closed) {
             return;
@@ -4976,7 +4931,6 @@
                     window.gZenTreeTabs.stop?.();
                 } catch (_) {}
             }
-            migrateLegacyPrefs();
             const instance = new ZenTreeTabs(() => stop());
             activeInstance = instance;
             window.gZenTreeTabs = instance;
