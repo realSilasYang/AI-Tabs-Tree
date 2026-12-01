@@ -13,7 +13,7 @@ python -B .demo/code/render.py
 
 脚本从项目读取标签页树代码，并从项目所属的 Zen 配置目录读取工具栏位置、扩展图标、书签栏目录名、Essentials 图标和部分标签样式。顶栏头像缓存于 `assets/profile-avatar.png`。渲染时从 `assets/Normal.cur` 提取鼠标指针图层及点击热点。
 
-脚本使用独立的临时配置启动无界面的 Zen，按时间轴渲染示例标签和网页占位画面。默认生成 `output/tabs-tree-demo.mp4`（3840 × 2160、60 fps、47 秒），并从 17.5 秒处的导航面板悬停预览画面生成 `output/preview.png`（1920 × 1080）。项目的中英文 README 展示预览图。视频保存到项目内后，脚本会自动更新两份 README 的观看链接。
+脚本使用独立的临时配置启动无界面的 Zen，按时间轴渲染示例标签和网页占位画面。默认生成 `output/tabs-tree-demo.mp4`（3840 × 2160、60 fps、47 秒），并从 17.5 秒处的导航面板悬停预览画面生成 `output/preview.png`（1920 × 1080）。项目的中英文 README 展示预览图，并通过 GitHub `user-attachments` 视频直链内嵌可点击播放的视频播放器；若后续更新了 MP4，可将其上传到 GitHub 后使用 `--video-url` 更新 README（不传 `--video-url` 时脚本会保留已有的 `user-attachments` 视频直链）。
 
 只更新项目预览图时，运行以下命令。
 

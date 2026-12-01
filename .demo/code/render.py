@@ -235,11 +235,11 @@ def encode(frames, folder, output):
     ], check=True)
 
 
-def update_readme_video(project, video):
-    if not video.is_relative_to(project):
+def update_readme_video(project, video, video_url=None):
+    if not video_url and not video.is_relative_to(project):
         return
 
-    link = "./" + quote(video.relative_to(project).as_posix())
+    link = "./" + quote(video.relative_to(project).as_posix()) if video.is_relative_to(project) else ""
     start = "<!-- tabs-tree-demo-video:start -->"
     end = "<!-- tabs-tree-demo-video:end -->"
     for filename, label in (("README.md", "Watch the demo video"), ("README.zh-CN.md", "观看演示视频")):
@@ -250,8 +250,13 @@ def update_readme_video(project, video):
         if not opening or not closing:
             raise ValueError(f"Missing demo video markers in {readme}")
 
+        if not video_url and "https://github.com/user-attachments/assets/" in block:
+            continue
+
         newline = "\r\n" if block.startswith("\r\n") else "\n"
-        updated = f"{before}{start}{newline}[{label}]({link}){newline}{end}{after}"
+        body = video_url.strip() if video_url else f"[{label}]({link})"
+        inner = f"{newline * 2}{body}{newline * 2}" if video_url else f"{newline}{body}{newline}"
+        updated = f"{before}{start}{inner}{end}{after}"
         if updated != original:
             with tempfile.TemporaryDirectory(prefix="tt-readme-", dir=project) as temp:
                 staged = Path(temp) / filename
@@ -265,6 +270,7 @@ def main():
     parser.add_argument("--profile", type=Path, default=PROJECT.parents[2], help="Read the browser chrome from this Zen profile")
     parser.add_argument("--zen", type=Path, default=find_zen(), help="Path to zen.exe")
     parser.add_argument("--output", type=Path, default=OUTPUT / "tabs-tree-demo.mp4", help="Output MP4 path")
+    parser.add_argument("--video-url", help="Override the GitHub user-attachments URL written into both READMEs")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--image-only", action="store_true", help="Generate the README preview without encoding video")
     mode.add_argument("--proof", type=Path, help="Export selected PNG frames to this directory")
@@ -308,7 +314,7 @@ def main():
                 encoded = Path(encode_temp) / video.name
                 encode(ordered, folder, encoded)
                 encoded.replace(video)
-            update_readme_video(PROJECT, video)
+            update_readme_video(PROJECT, video, args.video_url)
             print(video)
 
 

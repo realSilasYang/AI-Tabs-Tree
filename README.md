@@ -28,7 +28,9 @@
 </p>
 
 <!-- tabs-tree-demo-video:start -->
-[Watch the demo video](./.demo/output/tabs-tree-demo.mp4)
+
+https://github.com/user-attachments/assets/5881371b-9e8c-4cbe-a582-b424e773b1b4
+
 <!-- tabs-tree-demo-video:end -->
 
 ---
