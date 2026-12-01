@@ -265,7 +265,7 @@
 
         #hasMirrorWindows() {
             for (const win of Services.wm.getEnumerator("navigator:browser")) {
-                if (win !== window && !win.closed && win.gZenTreeTabs) {
+                if (win !== window && !win.closed && win.gTabsTree) {
                     return true;
                 }
             }
@@ -289,7 +289,7 @@
             }
             if (tab.id && (!hasMirrors || hasMirrors())) {
                 for (const mirror of this.#mirrorsOf(tab)) {
-                    mirror.ownerDocument.defaultView.gZenTreeTabs.receiveState(mirror, value);
+                    mirror.ownerDocument.defaultView.gTabsTree.receiveState(mirror, value);
                 }
             }
         }
@@ -298,7 +298,7 @@
             for (const mirror of this.#mirrorsOf(tab)) {
                 this.#applyState(
                     tab,
-                    mirror.ownerDocument.defaultView.gZenTreeTabs.stateOf(mirror)
+                    mirror.ownerDocument.defaultView.gTabsTree.stateOf(mirror)
                 );
                 return;
             }
@@ -316,7 +316,7 @@
                 return;
             }
             for (const win of Services.wm.getEnumerator("navigator:browser")) {
-                if (win === window || !win.gZenTreeTabs || win.closed) {
+                if (win === window || !win.gTabsTree || win.closed) {
                     continue;
                 }
                 const mirror = win.document.getElementById(tab.id);

@@ -7,7 +7,19 @@
 
     globalThis.__tabsTreeModFactory = (deps) => {
         const { C, window, document, gBrowser } = deps;
-        const { ATTR, NODE_COMPUTED_ATTRS, INDENT_PX, isOptEnabled, setAttr, setDepthVar } = C;
+        const {
+            ATTR, NODE_COMPUTED_ATTRS, INDENT_PX, TREE_COLORS, getFixedTreeColor, isOptEnabled,
+            INCLUDE_PARENT_IN_COUNT, showNestedParentMarkers,
+            setAttr, setDepthVar, tabNeedsAttention, treeGuideElbowPath,
+        } = C;
+
+    const APPEARANCE_FLAGS = [
+        ["tt-hide-parent-marker", "showParentMarker", false],
+        ["tt-hide-count", "showCollapsedCount", false],
+        ["tt-hide-guides", "showGuideLines", false],
+        ["tt-gray-guides", "tintGuideLines", false],
+        ["tt-tint-count", "tintCollapsedCount", true],
+    ];
 
     // =========================================================================
     // 【模块 2：渲染器 (Renderer)】 - 缩进、可见性、折叠箭头、角标与引导线
@@ -15,6 +27,7 @@
 
     class Renderer {
         #tree;
+        #treeColors = new WeakMap();
         #metrics = {
             tabCenter: 19,
             childTabCenter: 15,
@@ -42,6 +55,19 @@
         }
 
         render(selectedNode, { animate = false } = {}) {
+            const documentRoot = document.documentElement;
+            for (const [flag, preference, value] of APPEARANCE_FLAGS) {
+                documentRoot.toggleAttribute(flag, isOptEnabled(preference, !value) === value);
+            }
+            documentRoot.toggleAttribute("tt-show-nested-parent-markers", showNestedParentMarkers());
+            const fixedColor = getFixedTreeColor();
+            if (documentRoot.style.getPropertyValue("--tt-fixed-tree-color") !== fixedColor) {
+                if (fixedColor) {
+                    documentRoot.style.setProperty("--tt-fixed-tree-color", fixedColor);
+                } else {
+                    documentRoot.style.removeProperty("--tt-fixed-tree-color");
+                }
+            }
             const tree = this.#tree;
             const info = new Map();
             const lastChild = new Map();
@@ -76,6 +102,7 @@
             const descendantCounts = new Map();
             const collapsedStatuses = new Map();
             const showStatusDot = isOptEnabled("statusDot", true);
+            const includeParent = isOptEnabled(INCLUDE_PARENT_IN_COUNT, true);
             for (const [node, { ancestors, hidden }] of info) {
                 for (const a of ancestors) {
                     descendantCounts.set(a, (descendantCounts.get(a) ?? 0) + 1);
@@ -84,6 +111,7 @@
                     this.#collectNodeStatusIntoAncestors(node, ancestors, collapsedStatuses);
                 }
             }
+            this.#assignTreeColors(info, descendantCounts);
 
             this.#measure([...info.keys()]);
             const hasLaterSibling = (node) => {
@@ -151,7 +179,7 @@
                 }
                 setDepthVar(node, depth);
                 node.toggleAttribute(ATTR.hasChildren, count > 0);
-                if (!count && tree.isCollapsed(node)) {
+                if (!count && tree.hasCollapsedAttr(node)) {
                     tree.setCollapsedAttr(node, false);
                 }
 
@@ -200,6 +228,15 @@
 
                 const lead = tree.leadOf(node);
                 const members = tree.membersOf(node);
+                const root = ancestors[0] ?? node;
+                const color = descendantCounts.has(root) ? TREE_COLORS[this.#treeColors.get(root)] : "";
+                if (lead && lead.style.getPropertyValue("--tt-tree-color") !== color) {
+                    if (color) {
+                        lead.style.setProperty("--tt-tree-color", color);
+                    } else {
+                        lead.style.removeProperty("--tt-tree-color");
+                    }
+                }
                 this.#renderedElements.add(node);
                 for (const member of members) {
                     this.#renderedElements.add(member);
@@ -226,6 +263,7 @@
                     },
                     {
                         animateLines,
+                        includeParent,
                         skipLineAnim: !!prev,
                         childStatus: collapsedStatuses.get(node) ?? null,
                     }
@@ -273,6 +311,38 @@
             }
         }
 
+        /** 在每个工作区内优先保留已有配色，再给新树分配使用次数最少的颜色。 */
+        #assignTreeColors(info, descendantCounts) {
+            const rootsBySection = new Map();
+            for (const [node, { ancestors }] of info) {
+                if (!ancestors.length && descendantCounts.has(node)) {
+                    const section = node.parentElement;
+                    if (!rootsBySection.has(section)) {
+                        rootsBySection.set(section, []);
+                    }
+                    rootsBySection.get(section).push(node);
+                }
+            }
+            for (const roots of rootsBySection.values()) {
+                const usage = new Array(TREE_COLORS.length).fill(0);
+                const maxUsage = Math.ceil(roots.length / TREE_COLORS.length);
+                const unassigned = [];
+                for (const root of roots) {
+                    const index = this.#treeColors.get(root);
+                    if (index === undefined || usage[index] >= maxUsage) {
+                        unassigned.push(root);
+                    } else {
+                        usage[index]++;
+                    }
+                }
+                for (const root of unassigned) {
+                    const index = usage.indexOf(Math.min(...usage));
+                    this.#treeColors.set(root, index);
+                    usage[index]++;
+                }
+            }
+        }
+
         /** 清除所有渲染装饰（保留 tt-parent / tt-collapsed 以便重新启用时恢复）。 */
         clear() {
             this.#hasRendered = false;
@@ -295,7 +365,7 @@
             this.#renderedElements.clear();
             // 卸载兜底全量清扫：清除可能由入场标记残留的 tt-entering 或外部装饰节点
             for (const el of document.querySelectorAll(
-                "[tt-depth], [tt-has-children], [tt-hidden], [tt-animating], [tt-entering], [tt-twisty], [tt-guides], [tt-child-status]"
+                "[tt-depth], [tt-has-children], [tt-hidden], [tt-animating], [tt-entering], [tt-twisty], [tt-guides], [tt-child-status], [tt-drop-target], .tt-twisty-hover"
             )) {
                 this.#clearComputed(el);
                 this.#removeDecorations(el);
@@ -307,6 +377,11 @@
             }
             document.documentElement.style.removeProperty("--tt-twisty-inset");
             document.documentElement.style.removeProperty("--tt-bg-bottom-inset");
+            document.documentElement.style.removeProperty("--tt-fixed-tree-color");
+            document.documentElement.removeAttribute("tt-show-nested-parent-markers");
+            for (const [flag] of APPEARANCE_FLAGS) {
+                document.documentElement.removeAttribute(flag);
+            }
         }
 
         #runVisibilityAnimation(item, expanding, delay) {
@@ -441,11 +516,14 @@
             for (const attr of NODE_COMPUTED_ATTRS) {
                 el.removeAttribute(attr);
             }
+            el.removeAttribute(ATTR.dropTarget);
+            el.classList?.remove?.("tt-twisty-hover");
             setDepthVar(el, 0);
             el.style.removeProperty("--tt-twisty-inset");
         }
 
         #removeDecorations(tab) {
+            tab.style.removeProperty("--tt-tree-color");
             tab.removeAttribute(ATTR.twisty);
             tab.removeAttribute(ATTR.childStatus);
             tab.removeAttribute(ATTR.guides);
@@ -470,12 +548,7 @@
                         blocked = true;
                     }
                 }
-                if (
-                    !tab.selected &&
-                    (tab.hasAttribute("attention") ||
-                        tab.hasAttribute("titlechanged") ||
-                        tab.hasAttribute("zen-title-unread"))
-                ) {
+                if (tabNeedsAttention(tab)) {
                     attention = true;
                 }
                 if (sound && blocked && attention) {
@@ -640,13 +713,10 @@
             }
             const svgW = Math.max(5, Number(width) || 5);
             const svgH = 512;
-            const endX = Math.max(1, svgW - 1);
-            const r = Math.min(7, Math.max(1, endX - 1));
-            const d = `M 1 -2 V ${svgH - 1 - r} A ${r} ${r} 0 0 0 ${1 + r} ${svgH - 1} H ${endX}`;
             setAttr(svg, "width", String(svgW));
             setAttr(svg, "height", String(svgH));
             setAttr(svg, "viewBox", `0 0 ${svgW} ${svgH}`);
-            setAttr(shape, "d", d);
+            setAttr(shape, "d", treeGuideElbowPath(svgW, svgH));
         }
 
         #lineKeyframes(kind, growing) {
@@ -795,7 +865,7 @@
             ancestors,
             continues,
             active,
-            { animateLines = false, skipLineAnim = false, childStatus = null } = {}
+            { animateLines = false, includeParent, skipLineAnim = false, childStatus = null }
         ) {
             const tab = this.#tree.leadOf(node);
             if (!tab) return;
@@ -818,7 +888,8 @@
                 this.#ensureTabOverlays(tab);
                 setAttr(tab, ATTR.twisty, collapsed ? "closed" : "open");
                 const badge = tab.querySelector(".tt-count");
-                const text = count > 99 ? "99+" : String(count);
+                const total = includeParent ? count + 1 : count;
+                const text = total > 99 ? "99+" : String(total);
                 if (badge && badge.textContent !== text) {
                     badge.textContent = text;
                 }

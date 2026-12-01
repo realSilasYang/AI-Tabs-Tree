@@ -37,16 +37,18 @@
         ATTR.entering,
         ATTR.childStatus,
     ];
+    const CHILD_ATTENTION_SELECTOR =
+        `.tabbrowser-tab[${ATTR.twisty}="closed"][${ATTR.childStatus}~="attention"]` +
+        `:not([${ATTR.childStatus}~="sound"], [${ATTR.childStatus}~="blocked"])`;
+    const tabNeedsAttention = (tab) => !tab.selected && tab.hasAttribute("attention");
     const STATUS_ATTRS = new Set([
         "soundplaying",
         "muted",
         "activemedia-blocked",
         "attention",
-        "titlechanged",
-        "zen-title-unread",
         "label",
     ]);
-    const STORE_KEY = "zenTreeTabs";
+    const STORE_KEY = "TabsTree";
     const SECTION_CLASS = "zen-workspace-normal-tabs-section";
     const TAB_DROP_TYPE = "application/x-moz-tabbrowser-tab";
     const INDENT_PX = 28;
@@ -56,8 +58,30 @@
     const MAX_DEPTH_WALK = 1000;
     const MAX_PERSISTENT_ANCESTORS = 16;
     const PREF_BRANCH = "sine.tabs-tree.";
+    const INCLUDE_PARENT_IN_COUNT = "includeParentInCount";
+    const NAVIGATOR_ENABLED = "navigatorEnabled";
     const PREF_MAX_DEPTH = `${PREF_BRANCH}maxDepth`;
     const DEFAULT_MAX_DEPTH = 4;
+    const TREE_COLORS = [
+        "#faad14", "#5aa5ff", "#44c783", "#ad82ff", "#ff747a",
+        "#39cacc", "#ed75bb", "#ff8a4c", "#7889f8", "#a9c84e",
+    ];
+
+    function getFixedTreeColor() {
+        const colors = {
+            yellow: TREE_COLORS[0],
+            blue: TREE_COLORS[1],
+            green: TREE_COLORS[2],
+            purple: TREE_COLORS[3],
+            gray: "#8e929e",
+        };
+        try {
+            const choice = Services.prefs.getStringPref(`${PREF_BRANCH}treeColor`, "auto");
+            return Object.hasOwn(colors, choice) ? colors[choice] : "";
+        } catch (_) {
+            return "";
+        }
+    }
 
     function getMaxTreeDepth() {
         try {
@@ -74,6 +98,14 @@
             }
         } catch (_) {}
         return DEFAULT_MAX_DEPTH;
+    }
+
+    function showNestedParentMarkers() {
+        try {
+            return Services.prefs.getStringPref(`${PREF_BRANCH}parentMarkerScope`, "top") === "all";
+        } catch (_) {
+            return false;
+        }
     }
 
     function isOptEnabled(name, fallback = true) {
@@ -208,24 +240,30 @@
         return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(adapted)}`;
     };
 
-    const adaptSvgUriForImg = (svgUri) => {
+    const adaptSvgUriForImg = (svgUri, contextPaint) => {
         if (!svgUri || !/^data:image\/svg\+xml/i.test(svgUri)) {
             return svgUri;
         }
         try {
-            if (!svgUri.includes(";base64,")) {
-                const idx = svgUri.indexOf(",");
-                if (idx >= 0) {
-                    const text = decodeURIComponent(svgUri.slice(idx + 1));
-                    if (/context-(?:fill|stroke)|currentColor/i.test(text)) {
-                        return adaptSvgTextForImg(text) || svgUri;
+            const comma = svgUri.indexOf(",");
+            if (comma < 0) return svgUri;
+            const payload = svgUri.slice(comma + 1);
+            const svg = /;base64$/i.test(svgUri.slice(0, comma))
+                ? new TextDecoder().decode(Uint8Array.from(atob(payload), char => char.charCodeAt(0)))
+                : decodeURIComponent(payload.replace(/%(?![\da-f]{2})/gi, "%25"));
+            if (contextPaint) {
+                // data: SVG 不接收 Gecko 的上下文颜色，保留固定色与 SVG 内部的 currentColor。
+                const adapted = svg.replace(
+                    /((?<![\w-])(?:fill|stroke)(?:-opacity)?\s*(?:=\s*["']|:)\s*)context-(fill|stroke)(-opacity)?\b[^"'<>;!}]*/gi,
+                    (value, prefix, property, opacity = "") => {
+                        const paint = contextPaint[property.toLowerCase() + opacity.toLowerCase()];
+                        return paint ? prefix + paint : value;
                     }
-                }
-            } else if (typeof atob === "function") {
-                const raw = atob(svgUri.split(";base64,")[1] || "");
-                if (/context-(?:fill|stroke)|currentColor/i.test(raw)) {
-                    return adaptSvgTextForImg(raw) || svgUri;
-                }
+                );
+                return adapted === svg ? svgUri : `data:image/svg+xml;charset=utf-8,${encodeURIComponent(adapted)}`;
+            }
+            if (/context-(?:fill|stroke)|currentColor/i.test(svg)) {
+                return adaptSvgTextForImg(svg) || svgUri;
             }
         } catch (_) {}
         return svgUri;
@@ -247,12 +285,21 @@
     const VIRTUAL_STUB_MASK = `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(
         '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="64" viewBox="0 0 2 64"><path d="M1 1V64" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>'
     )}")`;
-    const makeVirtualElbowMask = (w) =>
+    const treeGuideElbowPath = (width, height) => {
+        const endX = width - 1;
+        const endY = height - 1;
+        const radius = Math.min(7, endX - 1);
+        return `M 1 -2 V ${endY - radius} A ${radius} ${radius} 0 0 0 ${1 + radius} ${endY} H ${endX}`;
+    };
+    const makeTreeGuideElbowMask = (width, height) =>
         `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(
-            `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="256" viewBox="0 0 ${w} 256"><path d="M1-2V248A7 7 0 0 0 8 255H${w - 1}" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>`
+            `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><path d="${treeGuideElbowPath(width, height)}" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>`
         )}")`;
-    const VIRTUAL_ELBOW_MASK_12 = makeVirtualElbowMask(12);
-    const VIRTUAL_ELBOW_MASK_14 = makeVirtualElbowMask(14);
+    const VIRTUAL_ELBOW_MASK_12 = makeTreeGuideElbowMask(12, 256);
+    const VIRTUAL_ELBOW_MASK_14 = makeTreeGuideElbowMask(14, 256);
+    const NAV_ELBOW_WIDTH = 10;
+    const NAV_ELBOW_HEIGHT = 10;
+    const NAV_COMPACT_ELBOW_WIDTH = 5;
 
     const VIRTUAL_PAGE_VERSION = "13";
     const getVirtualPageMarker = () =>
@@ -385,6 +432,17 @@
             `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18"><g fill="none" stroke="context-fill" stroke-opacity="context-fill-opacity" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${body}</g></svg>`
         )}")`;
 
+    const TREE_TOOL_ICON_POINTS = {
+        divider: "2.75 9 15.25 9",
+        collapse: ["5.75 2.75 9 6 12.25 2.75", "5.75 15.25 9 12 12.25 15.25"],
+        expand: ["5.75 5.75 9 2.5 12.25 5.75", "5.75 12.25 9 15.5 12.25 12.25"],
+    };
+    const treeToolMenuIcon = (action) => zenUiMenuIcon(
+        [TREE_TOOL_ICON_POINTS.divider, ...TREE_TOOL_ICON_POINTS[action]]
+            .map(points => `<polyline points="${points}"/>`)
+            .join("")
+    );
+
     const MENU_ICON_SVGS = {
         menu: zenUiMenuIcon(
             '<rect x="2.25" y="2.25" width="4.5" height="4.5" rx="1.35"/><line x1="9.25" y1="4.5" x2="15.75" y2="4.5"/><path d="M4.5 6.75v6a1.5 1.5 0 0 0 1.5 1.5h1.25"/><path d="M4.5 7.75v.25a1.5 1.5 0 0 0 1.5 1.5h1.25"/><line x1="10" y1="9.5" x2="15.75" y2="9.5"/><line x1="10" y1="14.25" x2="15.75" y2="14.25"/>'
@@ -410,12 +468,8 @@
         detach: zenUiMenuIcon(
             '<path d="M9.75 4.75l1.5-1.5a2.475 2.475 0 0 1 3.5 3.5l-1.5 1.5"/><path d="M8.25 13.25l-1.5 1.5a2.475 2.475 0 0 1-3.5-3.5l1.5-1.5"/><line x1="5.75" y1="2.5" x2="5.75" y2="4.75"/><line x1="2.5" y1="5.75" x2="4.75" y2="5.75"/><line x1="12.25" y1="13.25" x2="12.25" y2="15.5"/><line x1="13.25" y1="12.25" x2="15.5" y2="12.25"/>'
         ),
-        collapseAll: zenUiMenuIcon(
-            '<line x1="2.75" y1="9" x2="15.25" y2="9"/><polyline points="5.75 2.75 9 6 12.25 2.75"/><polyline points="5.75 15.25 9 12 12.25 15.25"/>'
-        ),
-        expandAll: zenUiMenuIcon(
-            '<line x1="2.75" y1="9" x2="15.25" y2="9"/><polyline points="5.75 5.75 9 2.5 12.25 5.75"/><polyline points="5.75 12.25 9 15.5 12.25 12.25"/>'
-        ),
+        collapseAll: treeToolMenuIcon("collapse"),
+        expandAll: treeToolMenuIcon("expand"),
     };
 
     // Author Sheet 样式表：柔和圆角 2px 树线风格、外缘贴合不侵入标签高亮背景、箭头居中与展开收起动画
@@ -426,6 +480,36 @@
   --tt-press-scale: var(--zen-active-tab-scale, 0.985);
   --tt-twisty-inset: 0px;
   --tt-bg-bottom-inset: 0px;
+}
+
+/* ------------------------------------------- inactive window scroll snapping */
+/* 避免滚动状态下整条 #TabsToolbar 进入 opacity<1 离屏合成层，在非整数缩放下产生 1px 纵向像素吸附抖动；改为仅淡化内部非滚动子节点以保留失焦视觉反馈 */
+:root[customtitlebar] #TabsToolbar {
+  will-change: auto;
+
+  &:-moz-window-inactive {
+    opacity: 1;
+  }
+}
+
+:root[customtitlebar] #TabsToolbar:-moz-window-inactive :is(
+  .tabbrowser-tab:not([tt-animating]),
+  zen-folder > .tab-group-label-container,
+  tab-group > .tab-group-label-container,
+  .zen-current-workspace-indicator,
+  .pinned-tabs-container-separator,
+  #tabbrowser-arrowscrollbox-periphery > toolbarbutton,
+  .zen-workspace-scroll-to-tab,
+  #vertical-tabs-newtab-button,
+  #zen-media-controls-toolbar,
+  #TabsToolbar-customization-target > :is(toolbarbutton, toolbaritem):not(#tabbrowser-tabs),
+  .titlebar-buttonbox-container,
+  .private-browsing-indicator-with-label,
+  .content-analysis-indicator,
+  #zen-sidebar-top-buttons,
+  #zen-sidebar-foot-buttons
+) {
+  opacity: var(--inactive-titlebar-opacity, 0.8);
 }
 
 /* ------------------------------------------------------------ indentation */
@@ -461,6 +545,633 @@
   will-change: height, opacity;
 }
 
+/* 指示条在图标下方居中并贴住背景下沿，独立于休眠标签的变灰层。 */
+@supports (anchor-scope: --tt-parent-background) and (top: anchor(center)) {
+  :root:not([tt-hide-parent-marker]) #tabbrowser-tabs .tabbrowser-tab[tt-twisty]:where(
+    :root[tt-show-nested-parent-markers] *,
+    :not([tt-depth], tab-group[split-view-group][tt-depth] *)
+  ) {
+    anchor-scope: --tt-parent-background, --tt-parent-icon;
+
+    & > .tab-stack > .tab-background {
+      anchor-name: --tt-parent-background;
+    }
+
+    & > .tab-stack > .tab-content > .tab-icon-stack > :is(.tab-icon-image, .tab-throbber) {
+      anchor-name: --tt-parent-icon;
+    }
+
+    &::after {
+      content: "";
+      position: absolute;
+      position-anchor: --tt-parent-icon;
+      inset-block-end: anchor(--tt-parent-background end);
+      left: anchor(center);
+      translate: -50% 0;
+      inline-size: 12px;
+      block-size: 3px;
+      border-radius: 999px;
+      background-color: var(--tt-fixed-tree-color, var(--tt-tree-color, ${TREE_COLORS[0]}));
+      pointer-events: none;
+      z-index: 2;
+    }
+  }
+}
+
+/* -------------------------------------------------- parent tab navigator */
+
+#tt-parent-navigator {
+  --tt-nav-close-duration: 280ms;
+  --tt-nav-open-duration: 320ms;
+  --tt-nav-slide-easing: cubic-bezier(0.22, 1, 0.36, 1);
+  --tt-nav-radius: 6px;
+  --tt-nav-gutter: 10px;
+  --tt-nav-group-inset: 7px;
+  --tt-nav-row-gap: 2px;
+  --tt-nav-indent: 15px;
+  --tt-nav-branch-offset: -9px;
+  --tt-nav-branch-width: ${NAV_ELBOW_WIDTH}px;
+  --tt-nav-elbow-height: ${NAV_ELBOW_HEIGHT}px;
+  --tt-nav-elbow-mask: ${makeTreeGuideElbowMask(NAV_ELBOW_WIDTH, NAV_ELBOW_HEIGHT)};
+  --tt-nav-row-size: max(30px, 2.2em);
+  --tt-nav-neutral-line: light-dark(#777, #828282);
+  --tt-nav-pill-color: color-mix(in srgb, var(--zen-primary-color, AccentColor) 26%,
+    color-mix(in srgb, currentColor 12%, transparent));
+  container: tt-nav-panel / inline-size;
+  position: fixed;
+  z-index: 10000;
+  overflow: clip;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity var(--tt-nav-close-duration) var(--tt-nav-slide-easing),
+    visibility 0s var(--tt-nav-close-duration);
+  font: menu;
+  color-scheme: var(--toolbar-color-scheme, inherit);
+  color: #e2e2e2;
+
+  &[open] {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition: opacity var(--tt-nav-open-duration) var(--tt-nav-slide-easing);
+  }
+}
+
+/* 材质固定在侧栏上，滑动时只改变露出的区域。 */
+.tt-nav-material {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background-color: Canvas;
+  mask-image: linear-gradient(to right, black calc(100% - 2px), transparent);
+  clip-path: inset(0 100% 0 0 round var(--tt-nav-radius));
+  transition: clip-path var(--tt-nav-close-duration) var(--tt-nav-slide-easing);
+}
+
+#tt-parent-navigator[open] .tt-nav-material {
+  clip-path: inset(0 round var(--tt-nav-radius));
+  transition-duration: var(--tt-nav-open-duration);
+}
+
+.tt-nav-surface {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+  translate: -100% 0;
+  transition: translate var(--tt-nav-close-duration) var(--tt-nav-slide-easing);
+}
+
+#tt-parent-navigator[open] .tt-nav-surface {
+  translate: 0;
+  transition-duration: var(--tt-nav-open-duration);
+}
+
+.tt-nav-heading {
+  direction: ltr;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin: 12px var(--tt-nav-gutter) 4px;
+}
+
+.tt-nav-controls {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  justify-content: end;
+  max-inline-size: 100%;
+}
+
+.tt-nav-tool,
+.tt-nav-lock {
+  display: grid;
+  place-items: center;
+  inline-size: 24px;
+  min-inline-size: 0;
+  block-size: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  corner-shape: round;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 150ms ease-out;
+
+  &:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+
+  &[aria-pressed="true"] {
+    background: var(--tt-nav-pill-color);
+  }
+}
+
+.tt-nav-tool:active {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.tt-nav-tool-icon {
+  display: block;
+  inline-size: min(16px, 100%);
+  block-size: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.tt-nav-lock {
+  &:active .tt-nav-lock-icon {
+    scale: 0.88;
+  }
+}
+
+.tt-nav-lock-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  max-inline-size: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+  transition: scale 150ms var(--tt-nav-slide-easing);
+}
+
+/* 锁梁左端与锁身相连，右端打开时沿曲线抬起。 */
+.tt-nav-lock-shackle {
+  d: path("M5.25 7 L5.25 4.5 C5.25 2.98 6.48 1.75 8 1.75 C9.13 1.75 10.12 2.42 10.56 3.4 L10.73 4.1");
+  transition: d 210ms cubic-bezier(0.2, 0.65, 0.35, 1);
+}
+
+.tt-nav-lock[aria-pressed="true"]:is(:not(:hover), [data-just-locked]) .tt-nav-lock-shackle {
+  d: path("M5.25 7 L5.25 5 C5.25 3.48 6.48 2.25 8 2.25 C9.52 2.25 10.75 3.48 10.75 5 L10.75 7");
+}
+
+.tt-nav-title {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  margin: 0;
+  padding-block: 4px;
+  font-size: 1.3em;
+  font-weight: 650;
+  line-height: 1.25;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tt-nav-title-button {
+  display: block;
+  max-inline-size: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+@container tt-nav-panel (width < 150px) {
+  .tt-nav-heading {
+    flex-direction: column;
+    align-items: stretch;
+    margin-block-start: 4px;
+  }
+
+  .tt-nav-controls {
+    order: -1;
+  }
+}
+
+.tt-nav-scroll {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  padding: 8px var(--tt-nav-gutter) 12px;
+  padding-inline-start: max(0px, calc(var(--tt-nav-gutter) - var(--tt-nav-group-inset)));
+
+  &:has(> .tt-nav-empty) {
+    display: flex;
+    flex-direction: column;
+    padding-inline: var(--tt-nav-gutter);
+  }
+}
+
+.tt-nav-scroll ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tt-nav-scroll li {
+  position: relative;
+  min-inline-size: 0;
+  container: tt-nav-item / inline-size;
+}
+
+.tt-nav-scroll li:has(> .tt-nav-tab) {
+  padding-block-start: var(--tt-nav-row-gap);
+}
+
+.tt-nav-scroll ul ul {
+  padding-inline-start: clamp(0px, calc(100% - 42px), var(--tt-nav-indent));
+
+  > li {
+    --tt-nav-line: color-mix(in srgb, var(--tt-nav-tree-color, var(--tt-nav-neutral-line)) 62%, var(--tt-nav-neutral-line));
+    --tt-nav-stem: var(--tt-nav-line);
+    --tt-nav-elbow-start: calc(50% + 1px - var(--tt-nav-elbow-height));
+  }
+
+  > li > :is(.tt-nav-group, .tt-nav-tab) {
+    position: relative;
+  }
+
+  > li:not(:last-child)::before,
+  > li:is(:last-child, :where(.tt-nav-roots > li)) > :is(.tt-nav-group, .tt-nav-tab)::before,
+  > li > :is(.tt-nav-group, .tt-nav-tab)::after {
+    content: "";
+    position: absolute;
+    inset-inline-start: var(--tt-nav-branch-offset);
+    box-sizing: border-box;
+    pointer-events: none;
+  }
+
+  /* 相邻段重叠 1px，避免缩放时在接缝处露出背景。 */
+  > li:not(:last-child)::before,
+  > li:is(:last-child, :where(.tt-nav-roots > li)) > :is(.tt-nav-group, .tt-nav-tab)::before {
+    inset-block: 0 -1px;
+    inline-size: 2px;
+    background: var(--tt-nav-stem);
+  }
+
+  > li:first-child:not(:last-child)::before,
+  > li:only-child > :is(.tt-nav-group, .tt-nav-tab)::before,
+  > li:first-child:is(.tt-nav-roots > li) > .tt-nav-tab::before {
+    border-start-start-radius: 1px;
+    border-start-end-radius: 1px;
+    corner-shape: round;
+  }
+
+  /* 拐角以当前行的实际高度居中，子级列表的高度不参与计算。 */
+  > li > :is(.tt-nav-group, .tt-nav-tab)::after {
+    inset-block-start: var(--tt-nav-elbow-start);
+    inline-size: var(--tt-nav-branch-width);
+    block-size: var(--tt-nav-elbow-height);
+    background: linear-gradient(to right, var(--tt-nav-stem) 2px, var(--tt-nav-line) 0);
+    mask: var(--tt-nav-elbow-mask) center / 100% 100% no-repeat;
+  }
+
+  > li:dir(rtl) > :is(.tt-nav-group, .tt-nav-tab)::after {
+    scale: -1 1;
+  }
+
+  > li:last-child > :is(.tt-nav-group, .tt-nav-tab)::before {
+    /* 从行底定位直线末端，与圆弧重叠 1px。行间距只影响直线的起点。 */
+    inset-block-end: calc(100% - var(--tt-nav-elbow-start) - 1px);
+  }
+
+  > li:last-child > .tt-nav-tab::before {
+    inset-block-start: calc(-1 * var(--tt-nav-row-gap));
+  }
+}
+
+.tt-nav-scroll .tt-nav-roots > li:not(:last-child) {
+  /* 从当前分叉的中心到下一处分叉，竖线使用下一棵树的颜色。 */
+  &::before {
+    inset-block-start: 1px;
+    background: color-mix(in srgb, var(--tt-nav-next-tree-color, var(--tt-nav-neutral-line)) 62%, var(--tt-nav-neutral-line));
+  }
+
+  & > .tt-nav-tab::before {
+    inset-block: calc(-1 * var(--tt-nav-row-gap)) 50%;
+  }
+}
+
+.tt-nav-windows > li + li {
+  margin-block-start: 9px;
+}
+
+.tt-nav-group,
+.tt-nav-tab {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  border-radius: 7px;
+}
+
+.tt-nav-group {
+  min-block-size: var(--tt-nav-row-size);
+  padding-inline: var(--tt-nav-group-inset);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.tt-nav-tab {
+  --tt-tree-color: var(--tt-nav-tree-color);
+  --tt-nav-tab-height: var(--tab-min-height, 30px);
+  --tt-nav-tab-padding-block-start: 0px;
+  --tt-nav-tab-padding-block-end: 0px;
+  --tt-nav-tab-padding-inline-start: 7px;
+  --tt-nav-tab-padding-inline-end: 7px;
+  column-gap: var(--tt-nav-tab-column-gap, 0px);
+  inline-size: 100%;
+  min-block-size: var(--tt-nav-tab-height);
+  padding-block: var(--tt-nav-tab-padding-block-start) var(--tt-nav-tab-padding-block-end);
+  padding-inline: var(--tt-nav-tab-padding-inline-start) var(--tt-nav-tab-padding-inline-end);
+  background: transparent;
+  color: inherit;
+  border: 0;
+  font: inherit;
+  line-height: 1.4;
+  text-align: start;
+  cursor: pointer;
+
+  &:is(:hover, :focus-within, [data-active-branch]) {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+
+  > .tt-nav-favicon {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    margin-inline: var(--tt-nav-icon-margin-start, 0px) var(--tt-nav-icon-margin-end, 8px);
+    object-fit: contain;
+    border-radius: 4px;
+    corner-shape: round;
+    fill: currentColor;
+  }
+}
+
+.tt-nav-tab > .tt-nav-label {
+  flex: 1;
+  padding-block: max(0px, (var(--tt-nav-tab-height) - 1lh
+    - var(--tt-nav-tab-padding-block-start) - var(--tt-nav-tab-padding-block-end)) / 2);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tt-nav-select {
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  corner-shape: inherit;
+}
+
+.tt-nav-action {
+  z-index: 2;
+  display: grid;
+  flex: none;
+  place-items: center;
+  pointer-events: none;
+
+  > * {
+    grid-area: 1 / 1;
+  }
+}
+
+.tt-nav-action > .tt-nav-close {
+  display: block;
+  position: relative;
+  margin-inline: 0;
+  appearance: none;
+  border: 0;
+  box-sizing: border-box;
+  cursor: pointer;
+  opacity: 0;
+
+  @media not (prefers-reduced-motion: reduce) {
+    transition: scale 0.1s ease;
+  }
+
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 50% auto auto 50%;
+    inline-size: var(--tt-nav-close-line, 15px);
+    block-size: 1.5px;
+    border-radius: 1px;
+    background: currentColor;
+    translate: -50% -50%;
+    rotate: 45deg;
+
+    @media not (prefers-reduced-motion: reduce) {
+      transition: rotate 0.12s ease, width 0.12s ease;
+    }
+  }
+
+  &::after {
+    rotate: -45deg;
+  }
+
+  &:focus-visible:not(:hover) {
+    outline: 2px solid AccentColor !important;
+  }
+
+  &:active {
+    scale: 0.97;
+  }
+}
+
+.tt-nav-tab:is(:hover, :focus-within) .tt-nav-action > .tt-nav-close {
+  pointer-events: auto;
+  opacity: 1;
+}
+
+.tt-nav-preview {
+  position: fixed;
+  z-index: 10001;
+  width: max-content;
+  max-inline-size: var(--tt-nav-preview-width);
+}
+
+/* 外层保留完整的鼠标响应区域，内层负责圆角与滚动。 */
+.tt-nav-preview-scroll {
+  box-sizing: border-box;
+  max-block-size: var(--tt-nav-preview-height);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 5px 10px;
+  border-radius: 12px;
+  color-scheme: dark;
+  background: #2b2b2e;
+  color: #e2e2e2;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.23);
+  font: menu;
+  line-height: 1.33;
+  overflow-wrap: anywhere;
+
+  > ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  li {
+    --tt-nav-preview-indent: min(14px, var(--tt-nav-preview-width) * 0.4 / var(--tt-nav-preview-max-depth));
+    padding-block: 2px;
+    padding-inline-start: calc(var(--tt-nav-preview-depth) * var(--tt-nav-preview-indent));
+  }
+
+  li[data-self]:has(+ li:not([data-self])) {
+    padding-block-end: 5px;
+    margin-block-end: 3px;
+    border-block-end: 1px dashed rgb(255 255 255 / 0.16);
+  }
+}
+
+.tt-nav-preview-title,
+.tt-nav-preview-url {
+  display: block;
+  text-align: match-parent;
+}
+
+.tt-nav-preview-title {
+  color: #fbfbfe;
+  font-weight: var(--font-weight-heading, 600);
+}
+
+.tt-nav-preview-url {
+  color: var(--text-color-deemphasized, color-mix(in srgb, currentColor 69%, transparent));
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tt-nav-label {
+  min-inline-size: 0;
+}
+
+.tt-nav-group-name,
+.tt-nav-group-detail {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tt-nav-group-name {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  padding-inline: 7px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 19px;
+  white-space: nowrap;
+  corner-shape: round;
+}
+
+.tt-nav-group[data-kind="window"] > .tt-nav-group-name {
+  background-color: light-dark(rgba(250, 173, 20, 0.14), #2b2111);
+  color: #d48806;
+  border-radius: 4px;
+}
+
+.tt-nav-group[data-kind="workspace"] > .tt-nav-group-name {
+  background-color: light-dark(rgba(184, 146, 81, 0.14), #28231b);
+  color: light-dark(#9c6c2e, #b89251);
+  border-radius: 6px;
+}
+
+.tt-nav-group-detail {
+  white-space: nowrap;
+}
+
+.tt-nav-empty {
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  margin: auto;
+  padding: 10px 5px;
+  text-align: center;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+:root:not([zen-sidebar-expanded="true"]) {
+  & #tt-parent-navigator {
+    --tt-nav-gutter: 4px;
+    --tt-nav-group-inset: 3px;
+    --tt-nav-indent: 6px;
+    --tt-nav-branch-offset: -4px;
+    --tt-nav-branch-width: ${NAV_COMPACT_ELBOW_WIDTH}px;
+    --tt-nav-elbow-mask: ${makeTreeGuideElbowMask(NAV_COMPACT_ELBOW_WIDTH, NAV_ELBOW_HEIGHT)};
+  }
+}
+
+@container tt-nav-item (width < 72px) {
+  .tt-nav-scroll .tt-nav-tab {
+    column-gap: 3px;
+    padding-inline: min(3px, var(--tt-nav-tab-padding-inline-start))
+      min(2px, var(--tt-nav-tab-padding-inline-end));
+
+    > .tt-nav-favicon {
+      margin-inline: 0;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #tt-parent-navigator,
+  #tt-parent-navigator[open],
+  .tt-nav-tool,
+  .tt-nav-material,
+  #tt-parent-navigator[open] .tt-nav-material,
+  .tt-nav-surface,
+  #tt-parent-navigator[open] .tt-nav-surface,
+  .tt-nav-lock,
+  .tt-nav-lock-icon,
+  .tt-nav-lock-shackle {
+    transition: none;
+  }
+}
+
 /* ------------------------------------------------------------ guide lines */
 
 .tabbrowser-tab[tt-guides] {
@@ -481,15 +1192,20 @@
 }
 
 .tt-line {
-  --_line-color: var(--tt-guide-color);
+  --tt-guide-accent: var(--tt-fixed-tree-color, var(--tt-tree-color));
+  --_line-color: color-mix(in srgb, var(--tt-guide-color) 80%, var(--tt-guide-accent, var(--tt-guide-color)));
   position: absolute;
   inset-block: 0;
   overflow: hidden;
   pointer-events: none;
 
   &[lit] {
-    --_line-color: var(--tt-guide-active-color);
+    --_line-color: color-mix(in srgb, var(--tt-guide-active-color) 75%, var(--tt-guide-accent, var(--tt-guide-active-color)));
     z-index: 1;
+  }
+
+  :root[tt-gray-guides] & {
+    --tt-guide-accent: initial;
   }
 
   &[kind="full"] {
@@ -568,7 +1284,8 @@
   }
 }
 
-:root:not([zen-sidebar-expanded="true"]) .tt-guides {
+:root:not([zen-sidebar-expanded="true"]) .tt-guides,
+:root[tt-hide-guides] .tt-guides {
   display: none;
 }
 
@@ -603,7 +1320,7 @@
   position: relative;
 }
 
-:root[zen-sidebar-expanded="true"] .tabbrowser-tab[tt-twisty] .tab-icon-stack:hover {
+:root[zen-sidebar-expanded="true"]:not([zen-renaming-tab]) .tabbrowser-tab[tt-twisty][tt-twisty-hover]:hover .tab-icon-stack {
   & > .tt-twisty {
     opacity: 1;
     scale: 1;
@@ -611,11 +1328,13 @@
   }
   & > :not(.tt-twisty, .tt-status-dot, .tt-child-audio) {
     opacity: 0 !important;
+  }
+  & > :not(.tt-twisty, .tt-status-dot, .tt-child-audio, .tab-icon-image, .tab-throbber) {
     scale: 0.76;
   }
-  /* SuperPins 等用户样式可覆盖休眠 favicon 的透明度。隐藏图标时保留其占位。 */
+  /* SuperPins 可能覆盖休眠 favicon 的透明度，裁剪图标以保留黄色横条的定位锚点。 */
   & > .tab-icon-image[pending] {
-    visibility: hidden;
+    clip-path: inset(50%);
   }
   & > .tt-status-dot,
   & > .tt-child-audio {
@@ -641,22 +1360,23 @@
 
 /* 折叠子标签数量胶囊角标（展开模式下位于关闭按钮处，悬停时与关闭按钮互斥切换） */
 .tt-count {
+  --tt-count-background: light-dark(rgb(0 0 0 / 0.065), #2a2a2c);
   display: none;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  height: 19px;
-  min-width: 19px;
-  padding: 0 7px;
+  height: 16.5px;
+  min-width: 16.5px;
+  padding: 0 5px;
   margin-inline: 4px 2px;
   box-sizing: border-box;
   border-radius: 9999px;
   corner-shape: round;
-  background: light-dark(rgb(0 0 0 / 0.065), #2a2a2c);
+  background: var(--tt-count-background);
   color: light-dark(#57606a, rgb(255 255 255 / 0.58));
   border: none;
   box-shadow: none;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: normal;
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -678,11 +1398,23 @@
   }
 }
 
-.tabbrowser-tab[tt-twisty="closed"]:is([selected], [visuallyselected]) .tt-count {
-  background: light-dark(rgb(0 0 0 / 0.08), #242424);
+.tt-nav-action > .tt-count {
+  display: inline-flex;
+  justify-self: end;
+  opacity: 1;
+  scale: 1;
+}
+
+.tt-nav-tab:is(:hover, :focus-within) .tt-count {
+  opacity: 0;
+}
+
+:is(.tabbrowser-tab[tt-twisty="closed"]:is([selected], [visuallyselected]), .tt-nav-tab[data-active-branch]) .tt-count {
+  --tt-count-background: light-dark(rgb(0 0 0 / 0.08), #242424);
 }
 
 /* 展开侧栏悬停时显示原生关闭/重置按钮、隐藏数量角标；未悬停时保持关闭/重置按钮折叠避免并排 */
+:root[zen-sidebar-expanded="true"][tt-hide-count] .tabbrowser-tab[tt-twisty] .tt-count,
 :root[zen-sidebar-expanded="true"] #tabbrowser-tabs :is(
   .tabbrowser-tab[tt-twisty="closed"]:hover,
   tab-group[split-view-group]:hover > .tabbrowser-tab[tt-twisty="closed"]
@@ -690,28 +1422,53 @@
   display: none;
 }
 
-:root[zen-sidebar-expanded="true"] #tabbrowser-tabs .tabbrowser-tab[tt-twisty="closed"]:not(:hover):not(tab-group[split-view-group]:hover > .tabbrowser-tab) > .tab-stack > .tab-content > :is(.tab-close-button, .tab-reset-button) {
+:root[zen-sidebar-expanded="true"]:not([tt-hide-count]) #tabbrowser-tabs .tabbrowser-tab[tt-twisty="closed"]:not(:hover):not(tab-group[split-view-group]:hover > .tabbrowser-tab) > .tab-stack > .tab-content > :is(.tab-close-button, .tab-reset-button) {
   visibility: collapse !important;
 }
 
-:root[zen-sidebar-expanded="true"] #tabbrowser-tabs .tabbrowser-tab[tt-twisty="closed"]:not(:hover) .tab-note-icon {
+:root[zen-sidebar-expanded="true"]:not([tt-hide-count]) #tabbrowser-tabs .tabbrowser-tab[tt-twisty="closed"]:not(:hover) .tab-note-icon {
   margin-inline-end: var(--tab-note-icon-end-margin, 4px);
 }
 
 /* 紧凑窄侧栏模式无行尾按钮槽：悬浮于右下角保持可点击以展开/折叠子树 */
+:root:not([zen-sidebar-expanded="true"]) :is(.tabbrowser-tab[tt-twisty="closed"], .tt-nav-tab) .tt-count {
+  --tt-count-background: light-dark(#e9eaee, #242424);
+  height: 12.25px;
+  min-width: 12.25px;
+  padding: 0 3.75px;
+  margin: 0;
+  font-size: 9px;
+}
+
 :root:not([zen-sidebar-expanded="true"]) .tabbrowser-tab[tt-twisty="closed"] .tt-count {
   position: absolute;
   inset-inline-end: -1px;
   inset-block-end: -1px;
   z-index: 3;
-  height: 14px;
-  min-width: 14px;
-  padding: 0 4.5px;
-  margin: 0;
-  font-size: 9.5px;
-  background: light-dark(#e9eaee, #242424);
   pointer-events: auto;
   cursor: pointer;
+}
+
+:root[tt-tint-count] .tt-count {
+  background: color-mix(in srgb, var(--tt-count-background) 75%, var(--tt-fixed-tree-color, var(--tt-tree-color, ${TREE_COLORS[0]})));
+  color: light-dark(#30343b, #f5f6f8);
+}
+
+/* 隐藏数字后，窄侧栏仍通过原位置的小箭头展开分支。 */
+:root[tt-hide-count]:not([zen-sidebar-expanded="true"]) .tabbrowser-tab[tt-twisty="closed"] .tt-count {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  font-size: 0;
+
+  &::before {
+    content: "";
+    width: 4px;
+    height: 4px;
+    border: solid currentColor;
+    border-width: 1px 1px 0 0;
+    rotate: 45deg;
+  }
 }
 
 .tt-status-dot {
@@ -724,9 +1481,9 @@
   box-sizing: border-box;
   border-radius: 9999px;
   corner-shape: round;
-  background: var(--tab-attention-dot-color, #38bdf8);
+  background: #54ffbd;
   box-shadow:
-    0 0 0 1.5px light-dark(#ffffff, #1f1f24),
+    0 0 0 1.5px #1f1f24,
     0 1px 2.5px rgb(0 0 0 / 0.55);
   pointer-events: none;
   z-index: 2;
@@ -739,7 +1496,7 @@
   display: block;
 }
 
-.tabbrowser-tab[tt-twisty="closed"][tt-child-status~="attention"]:not([tt-child-status~="sound"], [tt-child-status~="blocked"]) .tt-status-dot {
+${CHILD_ATTENTION_SELECTOR} .tt-status-dot {
   opacity: 1;
   scale: 1;
 }
@@ -911,6 +1668,8 @@ tab-group[split-view-group][tt-drop-target] .tab-background {
             ATTR,
             NODE_COMPUTED_ATTRS,
             STATUS_ATTRS,
+            CHILD_ATTENTION_SELECTOR,
+            tabNeedsAttention,
             STORE_KEY,
             SECTION_CLASS,
             TAB_DROP_TYPE,
@@ -921,9 +1680,14 @@ tab-group[split-view-group][tt-drop-target] .tab-background {
             MAX_DEPTH_WALK,
             MAX_PERSISTENT_ANCESTORS,
             PREF_BRANCH,
+            INCLUDE_PARENT_IN_COUNT,
+            NAVIGATOR_ENABLED,
             PREF_MAX_DEPTH,
             DEFAULT_MAX_DEPTH,
+            TREE_COLORS,
             getMaxTreeDepth,
+            showNestedParentMarkers,
+            getFixedTreeColor,
             isOptEnabled,
             TAB_EVENTS,
             i18n,
@@ -944,7 +1708,9 @@ tab-group[split-view-group][tt-drop-target] .tab-background {
             getVirtualPageMarker,
             formatNoticeTooltip,
             makeVirtualGroupURI,
+            treeGuideElbowPath,
             zenUiMenuIcon,
+            TREE_TOOL_ICON_POINTS,
             MENU_ICON_SVGS,
             TREE_TABS_CSS,
             STYLE_URI,

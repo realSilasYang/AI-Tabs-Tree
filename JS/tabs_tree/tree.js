@@ -16,6 +16,8 @@
     class Tree {
         /** 大于 0 表示当前正在由脚本内部调整标签页顺序，避免被误判为用户拖拽移动。 */
         internalMoves = 0;
+        /** 悬停预览只影响当前窗口中的可见性，SessionStore 仍读取原折叠属性。 */
+        hoverExpanded = new Set();
 
         splitGroupOf(tab) {
             const group = tab?.group;
@@ -385,8 +387,12 @@
             return false;
         }
 
-        isCollapsed(node) {
+        hasCollapsedAttr(node) {
             return this.membersOf(node).some((t) => t.hasAttribute(ATTR.collapsed));
+        }
+
+        isCollapsed(node) {
+            return !this.hoverExpanded.has(node) && this.hasCollapsedAttr(node);
         }
 
         /** 判断节点自身是否存在处于折叠状态的严格祖先。 */
@@ -519,6 +525,7 @@
         }
 
         setCollapsedAttr(node, collapsed) {
+            this.hoverExpanded.delete(node);
             for (const member of this.membersOf(node)) {
                 member.toggleAttribute(ATTR.collapsed, collapsed);
             }
@@ -543,7 +550,7 @@
                 return;
             }
             this.setParentId(first, this.parentIdOf(node));
-            this.setCollapsedAttr(first, this.isCollapsed(node));
+            this.setCollapsedAttr(first, this.hasCollapsedAttr(node));
             for (const child of rest) {
                 this.setParent(child, first);
             }
@@ -562,6 +569,7 @@
 
         /** 将标签页从树中剥离（如固定标签或移入文件夹），直属后代上提一级并清理节点树属性。 */
         detach(tab) {
+            this.hoverExpanded.delete(tab);
             this.promoteAllChildren(tab);
             const members = this.membersOf(tab);
             for (const member of members) {

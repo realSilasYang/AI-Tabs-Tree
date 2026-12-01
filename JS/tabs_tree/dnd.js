@@ -28,11 +28,17 @@
         #dragging = false;
         intent = null;
 
-        constructor(tree, onDrop, onHoverExpand, onHoverRestore) {
+        #onInvalidAction;
+        #hoverNoticeTimer = null;
+        #hoverNoticeReason = null;
+        #hoverNoticeActive = false;
+
+        constructor(tree, onDrop, onHoverExpand, onHoverRestore, onInvalidAction = null) {
             this.#tree = tree;
             this.#onDrop = onDrop;
             this.#onHoverExpand = onHoverExpand;
             this.#onHoverRestore = onHoverRestore;
+            this.#onInvalidAction = onInvalidAction;
         }
 
         attach() {
@@ -48,7 +54,7 @@
                     patchMethod(dnd, "handle_dragover", (orig) => function (event) {
                         const result = orig.call(this, event);
                         try {
-                            self.#onDragOver(event);
+                            self.#onDragOver(event, this);
                         } catch (e) {
                             console.error(`[Sine:${SCRIPT_NAME}] dragover 处理异常:`, e);
                         }
@@ -62,6 +68,7 @@
                     patchMethod(dnd, "handle_dragleave", (orig) => function (event) {
                         if (!event.relatedTarget || !gBrowser.tabContainer?.contains(event.relatedTarget)) {
                             self.#clearHoverTimer();
+                            self.#clearHoverNotice({ hideActive: true });
                             self.#setTarget(null);
                             self.#clearBoundaryState();
                         }
@@ -74,12 +81,72 @@
                 patches.push(
                     patchMethod(dnd, "handle_drop", (orig) => function (event) {
                         const target = self.#target;
+                        const boundaryState = !target ? self.#boundaryState : null;
                         const boundaryIntent = !target ? self.#boundaryIntent : null;
                         const nodes = self.#draggedNodes(event);
                         const dragged = event.dataTransfer?.mozGetDataAt(TAB_DROP_TYPE, 0);
                         const splitting = !!document.querySelector("zen-split-fake-tab");
+                        const sidebarExpanded = isSidebarExpanded();
+                        let directReason = null;
+                        let dropReason = null;
+                        if (!target && dragged && nodes && !splitting && sidebarExpanded) {
+                            const row = event.target?.closest?.(
+                                ".tabbrowser-tab, tab-group[split-view-group]"
+                            );
+                            const dropTarget = row && self.#tree.nodeOf(row);
+                            const rect = dropTarget
+                                ? window.windowUtils.getBoundsWithoutFlushing(dropTarget)
+                                : null;
+                            const ratio =
+                                rect && rect.height > 0
+                                    ? (event.clientY - rect.top) / rect.height
+                                    : -1;
+                            const inChildZone =
+                                ratio >= CHILD_DROP_ZONE[0] && ratio <= CHILD_DROP_ZONE[1];
+                            directReason = self.#classifyInvalidHover({
+                                dragged,
+                                nodes,
+                                target: dropTarget,
+                                inChildZone,
+                                ratio,
+                                maxDepth: getMaxTreeDepth(),
+                                splitting,
+                            });
+                            dropReason =
+                                directReason ??
+                                (boundaryState?.cappedMaxDepth
+                                    ? {
+                                          code: "maxDepth",
+                                          maxDepth: getMaxTreeDepth(),
+                                          clampedBoundary: true,
+                                      }
+                                    : null);
+                        }
+
+                        if (directReason) {
+                            event.preventDefault?.();
+                            event.stopPropagation?.();
+                            self.#dragging = false;
+                            self.#clearHoverTimer();
+                            self.#clearHoverNotice({ hideActive: false });
+                            self.#setTarget(null);
+                            self.#clearBoundaryState();
+                            self.#clearInvalidDragVisuals(this, dragged?._dragData);
+                            try {
+                                this._resetTabsAfterDrop?.(dragged);
+                            } catch (_) {}
+                            queueMicrotask(() => {
+                                if (self.reconcileHoverExpanded()) {
+                                    self.#onHoverRestore?.();
+                                }
+                            });
+                            self.#onInvalidAction?.(directReason, { duration: 2600 });
+                            return;
+                        }
+
                         self.#dragging = false;
                         self.#clearHoverTimer();
+                        self.#clearHoverNotice({ hideActive: !dropReason });
                         self.#setTarget(null);
                         self.#clearBoundaryState();
                         let outsideCollapsed = null;
@@ -105,6 +172,9 @@
                                 self.setLastDroppedNodes(nodes);
                             }
                             self.#applyIntent();
+                            if (dropReason) {
+                                self.#onInvalidAction?.(dropReason, { duration: 2600 });
+                            }
                         }
                     })
                 );
@@ -115,6 +185,7 @@
                     patchMethod(dnd, "handle_dragend", (orig) => function (event) {
                         self.#dragging = false;
                         self.#clearHoverTimer();
+                        self.#clearHoverNotice({ hideActive: true });
                         self.#setTarget(null);
                         self.#clearBoundaryState();
                         try {
@@ -139,6 +210,7 @@
                 }
                 self.#dragging = false;
                 self.#clearHoverTimer();
+                self.#clearHoverNotice({ hideActive: true });
                 self.#hoverExpanded.clear();
                 self.#lastDroppedNodes = null;
                 self.#clearBoundaryState();
@@ -155,7 +227,7 @@
             return [...new Set(movingTabs.map((t) => this.#tree.nodeOf(t)))];
         }
 
-        #onDragOver(event) {
+        #onDragOver(event, dnd = null) {
             const tree = this.#tree;
             const dragged = event.dataTransfer?.mozGetDataAt(TAB_DROP_TYPE, 0);
             const nodes = this.#draggedNodes(event);
@@ -165,15 +237,24 @@
             const row = event.target.closest?.(".tabbrowser-tab, tab-group[split-view-group]");
             const target = row && tree.nodeOf(row);
             const maxDepth = getMaxTreeDepth();
+            const splitting = !!document.querySelector("zen-split-fake-tab");
+            const rect = target ? window.windowUtils.getBoundsWithoutFlushing(target) : null;
+            const ratio = rect && rect.height > 0 ? (event.clientY - rect.top) / rect.height : -1;
+            const inChildZone = ratio >= CHILD_DROP_ZONE[0] && ratio <= CHILD_DROP_ZONE[1];
+
             let valid =
                 nodes &&
                 target &&
                 isSidebarExpanded() &&
                 tree.isNode(target) &&
                 nodes.every(
-                    (n) => tree.isNode(n) && n !== target && !tree.isAncestor(n, target)
+                    (n) =>
+                        tree.isNode(n) &&
+                        n.parentElement === target.parentElement &&
+                        n !== target &&
+                        !tree.isAncestor(n, target)
                 ) &&
-                !document.querySelector("zen-split-fake-tab");
+                !splitting;
 
             if (valid && maxDepth > 0) {
                 const targetDepth = tree.depthOf(target);
@@ -183,22 +264,42 @@
             }
 
             if (valid) {
-                const rect = window.windowUtils.getBoundsWithoutFlushing(target);
-                const ratio = rect.height > 0 ? (event.clientY - rect.top) / rect.height : -1;
-                valid = ratio >= CHILD_DROP_ZONE[0] && ratio <= CHILD_DROP_ZONE[1];
+                valid = inChildZone;
             }
 
             if (!valid) {
                 this.#clearHoverTimer();
                 this.#setTarget(null);
+                const directReason = this.#classifyInvalidHover({
+                    dragged,
+                    nodes,
+                    target,
+                    inChildZone,
+                    ratio,
+                    maxDepth,
+                    splitting,
+                });
+                if (directReason) {
+                    this.#clearBoundaryState();
+                    this.#clearInvalidDragVisuals(dnd, dragged?._dragData);
+                    this.#scheduleHoverNotice(directReason);
+                    return;
+                }
+                let boundaryReason = null;
                 if (dragged && nodes && isSidebarExpanded()) {
                     this.#fixCollapsedDropPosition(event, dragged, nodes);
-                    this.#updateBoundaryDropDepth(event, dragged, nodes);
+                    boundaryReason = this.#updateBoundaryDropDepth(event, dragged, nodes);
                 } else {
                     this.#clearBoundaryState();
                 }
+                if (boundaryReason) {
+                    this.#scheduleHoverNotice(boundaryReason);
+                } else {
+                    this.#clearHoverNotice({ hideActive: true });
+                }
                 return;
             }
+            this.#clearHoverNotice({ hideActive: true });
             this.#clearBoundaryState();
             this.#setTarget(target);
             if (dragged._dragData) {
@@ -206,6 +307,164 @@
                 dragged._dragData.dropBefore = false;
             }
             this.#scheduleHoverExpand(target);
+        }
+
+        #clearInvalidDragVisuals(dnd, dragData) {
+            if (dragData) {
+                dragData.dropElement = null;
+            }
+            try {
+                dnd?.clearDragOverVisuals?.();
+            } catch (_) {}
+            if (dnd?._tabDropIndicator) {
+                dnd._tabDropIndicator.hidden = true;
+            }
+            try {
+                window.gZenPinnedTabManager?.removeTabContainersDragoverClass?.();
+            } catch (_) {}
+        }
+
+        #scheduleHoverNotice(reason) {
+            if (!reason || !this.#onInvalidAction) {
+                return;
+            }
+            const sameReason =
+                this.#hoverNoticeReason?.code === reason.code &&
+                this.#hoverNoticeReason?.maxDepth === reason.maxDepth;
+            if (sameReason && (this.#hoverNoticeTimer || this.#hoverNoticeActive)) {
+                return;
+            }
+            this.#clearHoverNotice({ hideActive: false });
+            this.#hoverNoticeReason = reason;
+            this.#hoverNoticeTimer = setTimeout(() => {
+                this.#hoverNoticeTimer = null;
+                if (!this.#dragging || !this.#hoverNoticeReason) {
+                    return;
+                }
+                this.#hoverNoticeActive = true;
+                this.#onInvalidAction?.(this.#hoverNoticeReason, { duration: 0 });
+            }, 160);
+        }
+
+        #clearHoverNotice({ hideActive = true } = {}) {
+            if (this.#hoverNoticeTimer) {
+                clearTimeout(this.#hoverNoticeTimer);
+                this.#hoverNoticeTimer = null;
+            }
+            this.#hoverNoticeReason = null;
+            if (hideActive && this.#hoverNoticeActive) {
+                this.#hoverNoticeActive = false;
+                this.#onInvalidAction?.(null);
+            } else {
+                this.#hoverNoticeActive = false;
+            }
+        }
+
+        #classifyInvalidHover({ dragged, nodes, target, inChildZone, ratio = -1, maxDepth, splitting }) {
+            const tree = this.#tree;
+            if (!dragged || !nodes?.length || !isSidebarExpanded() || splitting) {
+                return null;
+            }
+
+            if (inChildZone && target && tree.isNode(target)) {
+                if (nodes.some((n) => n === target)) {
+                    return null;
+                }
+                if (nodes.some((n) => !tree.isNode(n))) {
+                    return { code: "pinnedCannotNest" };
+                }
+                if (nodes.some((n) => tree.isAncestor(n, target))) {
+                    return { code: "selfDescendant" };
+                }
+                if (
+                    nodes.some(
+                        (n) =>
+                            n.ownerDocument === target.ownerDocument &&
+                            n.parentElement !== target.parentElement
+                    )
+                ) {
+                    return { code: "crossWorkspace" };
+                }
+                if (maxDepth > 0) {
+                    const targetDepth = tree.depthOf(target);
+                    if (
+                        targetDepth >= maxDepth ||
+                        nodes.some((n) => targetDepth + 1 + tree.subtreeHeightOf(n) > maxDepth)
+                    ) {
+                        return { code: "maxDepth", maxDepth };
+                    }
+                }
+            }
+
+            if (
+                dragged._dragData &&
+                nodes.some((n) => tree.isNode(n)) &&
+                this.#isDropStrictlyInsideMovingSubtree(dragged._dragData, nodes, target, ratio)
+            ) {
+                return { code: "selfDescendant" };
+            }
+
+            return null;
+        }
+
+        #isDropStrictlyInsideMovingSubtree(dragData, nodes, fallbackTarget = null, ratio = -1) {
+            const tree = this.#tree;
+            const de = dragData?.dropElement ?? fallbackTarget;
+            if (!de) {
+                return false;
+            }
+            const deNode = tree.isNode(de) ? de : gBrowser.isTab(de) ? tree.nodeOf(de) : null;
+            if (!deNode || !tree.isNode(deNode)) {
+                return false;
+            }
+            const section = deNode.parentElement;
+            if (!section || !section.classList?.contains(SECTION_CLASS)) {
+                return false;
+            }
+            const movingSet = new Set(nodes.filter((n) => tree.isNode(n)));
+            if (!movingSet.size) {
+                return false;
+            }
+            const visDe = tree.ancestorsCollapsed(deNode)
+                ? (tree.highestCollapsedAncestor(deNode) ?? deNode)
+                : deNode;
+            const siblings = section.children;
+            let idx = -1;
+            for (let i = 0; i < siblings.length; i++) {
+                if (siblings[i] === visDe) {
+                    idx = i;
+                    break;
+                }
+            }
+            if (idx < 0) {
+                return false;
+            }
+            const findSide = (start, step) => {
+                for (let i = start; i >= 0 && i < siblings.length; i += step) {
+                    const el = siblings[i];
+                    if (tree.isTransparent(el)) {
+                        continue;
+                    }
+                    return el;
+                }
+                return null;
+            };
+            const dropBefore = dragData?.dropElement
+                ? !!dragData.dropBefore
+                : Number.isFinite(ratio) && ratio >= 0
+                  ? ratio < 0.5
+                  : false;
+            const left = dropBefore ? findSide(idx - 1, -1) : findSide(idx, -1);
+            const right = dropBefore ? findSide(idx, 1) : findSide(idx + 1, 1);
+            return (
+                !!left &&
+                !!right &&
+                tree.isNode(left) &&
+                tree.isNode(right) &&
+                this.#isMovingNode(left, movingSet) &&
+                !movingSet.has(right) &&
+                this.#isMovingNode(right, movingSet)
+            );
         }
 
         #scheduleHoverExpand(target) {
@@ -504,13 +763,13 @@
                 )
             ) {
                 this.#clearBoundaryState();
-                return;
+                return null;
             }
             const tree = this.#tree;
             const gap = this.#resolveGapBounds(event, dragData, nodes);
             if (!gap || !nodes.every((n) => tree.isNode(n))) {
                 this.#clearBoundaryState();
-                return;
+                return null;
             }
             const { aboveNode, belowNode } = gap;
             const aboveChain = [];
@@ -537,10 +796,11 @@
             const maxGapDepth =
                 maxDepthPref > 0 ? Math.min(rawMaxDepth, maxDepthPref - maxNodeHeight) : rawMaxDepth;
             const minDepth = belowDepth;
+            const isDepthCapped = maxDepthPref > 0 && maxGapDepth < rawMaxDepth;
 
             if (minDepth >= maxGapDepth) {
                 this.#clearBoundaryState();
-                return;
+                return null;
             }
 
             const oldDepth =
@@ -581,6 +841,7 @@
                     anchorX: clientX,
                     baseDepth: initialDepth,
                     depth: initialDepth,
+                    cappedMaxDepth: false,
                 };
                 this.#boundaryState = state;
             } else {
@@ -589,6 +850,11 @@
                     minDepth,
                     Math.min(maxGapDepth, state.baseDepth + steps)
                 );
+                if (state.depth === maxGapDepth && steps > 0 && isDepthCapped) {
+                    state.cappedMaxDepth = true;
+                } else if (nextDepth < maxGapDepth || !isDepthCapped) {
+                    state.cappedMaxDepth = false;
+                }
                 if (nextDepth !== state.depth) {
                     state.depth = nextDepth;
                     state.baseDepth = nextDepth;
@@ -637,6 +903,9 @@
                     indicator.style.setProperty("--indicator-width", widthStr);
                 }
             }
+            return state.cappedMaxDepth
+                ? { code: "maxDepth", maxDepth: maxDepthPref, clampedBoundary: true }
+                : null;
         }
 
         #applyIntent() {

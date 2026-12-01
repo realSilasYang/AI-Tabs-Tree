@@ -17,8 +17,45 @@
         const tree = ctrl.tree;
         const menu = document.getElementById("tabContextMenu");
         if (!menu) {
-            return () => {};
+            return { open() {}, destroy() {} };
         }
+        let restoreContext = null;
+
+        const overrideGetter = (object, key, get) => {
+            const original = Object.getOwnPropertyDescriptor(object, key);
+            const setter = (original ?? Object.getOwnPropertyDescriptor(Object.getPrototypeOf(object), key))?.set;
+            Object.defineProperty(object, key, { configurable: true, get, set: setter });
+            return () => {
+                if (original) Object.defineProperty(object, key, original);
+                else delete object[key];
+            };
+        };
+
+        const prepareBranch = (tab, useTabAsTrigger) => {
+            const node = tree.nodeOf(tab);
+            if (!tab?.isConnected || tab.closing || !tree.isNode(node)) return false;
+            const tabs = tree.tabsOf([node, ...tree.descendantsOf(node, true)])
+                .filter(member => member.isConnected && !member.closing);
+            if (tabs.length < 2) return false;
+
+            // 只有右键菜单读取这组标签。Zen 的实际活动标签和多选状态保持独立。
+            const restore = [];
+            restoreContext = () => {
+                for (const undo of restore.reverse()) undo();
+                restoreContext = null;
+            };
+            try {
+                if (useTabAsTrigger) restore.push(overrideGetter(menu, "triggerNode", () => tab));
+                restore.push(overrideGetter(tab, "multiselected", () => true));
+                restore.push(overrideGetter(gBrowser, "selectedTabs", () =>
+                    tabs.filter(member => member.isConnected && !member.closing)
+                ));
+                return true;
+            } catch (error) {
+                restoreContext();
+                throw error;
+            }
+        };
 
         const make = (tag, attrs = {}) => {
             const el = document.createXULElement(tag);
@@ -33,7 +70,7 @@
             if (!tab) {
                 return [];
             }
-            if (tab.multiselected && gBrowser.selectedTabs?.length > 1) {
+            if (!restoreContext && tab.multiselected && gBrowser.selectedTabs?.length > 1) {
                 const raw = gBrowser.selectedTabs
                     .filter((t) => !t.closing && tree.isNode(t))
                     .map((t) => tree.nodeOf(t));
@@ -74,6 +111,8 @@
                     const target = ctrl.nestTargetForNodes(nodes);
                     if (target) {
                         ctrl.nestNodesUnder(nodes, target);
+                    } else {
+                        ctrl.notifyInvalid?.({ code: "noSiblingAbove" });
                     }
                 },
             },
@@ -238,13 +277,222 @@
             separatorBelow.hidden = !needsSeparator(separatorBelow, "nextElementSibling");
         };
 
-        menu.addEventListener("popupshowing", onShowing);
-        return () => {
-            menu.removeEventListener("popupshowing", onShowing);
-            separatorAbove.remove();
-            separatorBelow.remove();
-            submenu.remove();
+        const prepareCollapsedBranch = (event) => {
+            if (event.target !== menu || restoreContext) {
+                return;
+            }
+            const trigger = menu.triggerNode;
+            const tab = trigger?.tab || trigger?.closest?.(".tabbrowser-tab");
+            const node = tree.nodeOf(tab);
+            if (!tree.isNode(node) || !tree.hasCollapsedAttr(node) || !prepareBranch(tab, false)) return;
+            const restore = restoreContext;
+            window.queueMicrotask(() => {
+                if (event.defaultPrevented && restoreContext === restore) restore();
+            });
         };
+
+        const onHidden = (event) => {
+            if (event.target === menu) {
+                restoreContext?.();
+            }
+        };
+
+        menu.addEventListener("popupshowing", prepareCollapsedBranch, true);
+        menu.addEventListener("popupshowing", onShowing);
+        menu.addEventListener("popuphidden", onHidden);
+        return {
+            open(tab, screenX, screenY) {
+                if (menu.state !== "closed" || !prepareBranch(tab, true)) return;
+                try {
+                    menu.openPopupAtScreen(screenX, screenY, true);
+                } finally {
+                    if (menu.state === "closed") restoreContext?.();
+                }
+            },
+            destroy() {
+                menu.removeEventListener("popupshowing", prepareCollapsedBranch, true);
+                menu.removeEventListener("popupshowing", onShowing);
+                menu.removeEventListener("popuphidden", onHidden);
+                restoreContext?.();
+                separatorAbove.remove();
+                separatorBelow.remove();
+                submenu.remove();
+            },
+        };
+    }
+
+    const TOAST_ID = "tt-toast";
+    const HTML_NS = "http://www.w3.org/1999/xhtml";
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const TOAST_FADE_MS = 200;
+    const TOAST_DEFAULT_DURATION_MS = 2600;
+    const TOAST_ICONS = {
+        error: ["#f87171", "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 8v4m0 4h.01"],
+        cancel: ["#fb923c", "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 9l6 6m0-6-6 6"],
+        warn: ["#facc15", "M10 2h4m-2 12 3-3m5 3a8 8 0 1 1-16 0 8 8 0 0 1 16 0"],
+    };
+    const TOAST_CSS = `
+:host { all: initial; position: fixed; z-index: 2147483647; pointer-events: none; }
+div { display: flex; align-items: center; gap: 6px; box-sizing: border-box;
+      max-width: var(--tt-toast-width); padding: 4px 8px; border-radius: 5px;
+      background: #3a3a3a; color: #f0f0f0; font: 12px/1.25 system-ui; overflow-wrap: anywhere;
+      transition: opacity 0.2s ease-in-out; }
+svg { display: block; flex-shrink: 0; }
+.icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.text { min-width: 0; }
+`.trim();
+
+    function createToastSvg(iconType) {
+        const [color, pathData] = TOAST_ICONS[iconType] || TOAST_ICONS.cancel;
+        const svg = document.createElementNS(SVG_NS, "svg");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("width", "14");
+        svg.setAttribute("height", "14");
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("stroke", color);
+        svg.setAttribute("stroke-width", "2");
+        svg.setAttribute("stroke-linecap", "round");
+        svg.setAttribute("stroke-linejoin", "round");
+        const path = document.createElementNS(SVG_NS, "path");
+        path.setAttribute("d", pathData);
+        svg.appendChild(path);
+        return svg;
+    }
+
+    function createNoticeToast() {
+        let host = null;
+        let box = null;
+        let iconEl = null;
+        let textEl = null;
+        let hideTimer = null;
+        let removeTimer = null;
+        let rafId = 0;
+
+        const clearTimers = () => {
+            if (hideTimer !== null) {
+                clearTimeout(hideTimer);
+                hideTimer = null;
+            }
+            if (removeTimer !== null) {
+                clearTimeout(removeTimer);
+                removeTimer = null;
+            }
+        };
+
+        const stopPositionSync = () => {
+            if (rafId) {
+                cancelAnimationFrame(rafId);
+                rafId = 0;
+            }
+        };
+
+        const syncPosition = () => {
+            if (!host || !host.isConnected) return false;
+            const targetBrowser = gBrowser?.selectedBrowser;
+            if (!targetBrowser?.getBoundingClientRect) {
+                host.style.visibility = "hidden";
+                return true;
+            }
+            const bounds = targetBrowser.getBoundingClientRect();
+            const zoom = targetBrowser.browsingContext?.fullZoom || 1;
+            host.style.visibility = bounds.width > 0 && bounds.height > 0 ? "visible" : "hidden";
+            host.style.right = `${window.innerWidth - bounds.right}px`;
+            host.style.bottom = `${window.innerHeight - bounds.bottom}px`;
+            host.style.transformOrigin = "bottom right";
+            host.style.transform = `scale(${zoom})`;
+            host.style.setProperty("--tt-toast-width", `${bounds.width / zoom}px`);
+            return true;
+        };
+
+        const schedulePositionSync = () => {
+            stopPositionSync();
+            const tick = () => {
+                if (!syncPosition()) {
+                    rafId = 0;
+                    return;
+                }
+                rafId = requestAnimationFrame(tick);
+            };
+            rafId = requestAnimationFrame(tick);
+        };
+
+        const unmount = () => {
+            stopPositionSync();
+            document.getElementById(TOAST_ID)?.remove();
+            host?.remove();
+            host = null;
+            box = null;
+            iconEl = null;
+            textEl = null;
+        };
+
+        const ensureMounted = () => {
+            const existing = document.getElementById(TOAST_ID);
+            if (existing && existing !== host) existing.remove();
+            if (host && host.isConnected && box && iconEl && textEl) return false;
+
+            unmount();
+            host = document.createElementNS(HTML_NS, "div");
+            host.id = TOAST_ID;
+            const shadowRoot =
+                typeof host.attachShadow === "function" ? host.attachShadow({ mode: "closed" }) : host;
+            const style = document.createElementNS(HTML_NS, "style");
+            style.textContent = TOAST_CSS;
+
+            box = document.createElementNS(HTML_NS, "div");
+            box.setAttribute("role", "status");
+            box.setAttribute("aria-live", "polite");
+            box.style.opacity = "0";
+
+            iconEl = document.createElementNS(HTML_NS, "span");
+            iconEl.className = "icon";
+            textEl = document.createElementNS(HTML_NS, "span");
+            textEl.className = "text";
+
+            box.append(iconEl, textEl);
+            shadowRoot.append(style, box);
+            document.documentElement.append(host);
+            return true;
+        };
+
+        const hide = () => {
+            clearTimers();
+            if (!box || !host?.isConnected) return;
+            box.style.opacity = "0";
+            removeTimer = setTimeout(() => {
+                removeTimer = null;
+                unmount();
+            }, TOAST_FADE_MS);
+        };
+
+        const show = (message, { icon = "cancel", duration = TOAST_DEFAULT_DURATION_MS } = {}) => {
+            const text = String(message ?? "").trim();
+            if (!text || !document.documentElement) return;
+            clearTimers();
+            const newlyMounted = ensureMounted();
+            iconEl.replaceChildren(createToastSvg(icon));
+            textEl.textContent = text;
+            syncPosition();
+            schedulePositionSync();
+            if (newlyMounted) {
+                box.style.opacity = "0";
+                void box.offsetWidth;
+            }
+            box.style.opacity = "1";
+            if (duration > 0) {
+                hideTimer = setTimeout(() => {
+                    hideTimer = null;
+                    hide();
+                }, duration);
+            }
+        };
+
+        const destroy = () => {
+            clearTimers();
+            unmount();
+        };
+
+        return { show, hide, destroy };
     }
 
     function createShortcuts(ctrl) {
@@ -267,6 +515,8 @@
                     const target = node.hasAttribute(ATTR.hasChildren) ? node : tree.parentOf(node);
                     if (target) {
                         ctrl.toggleCollapsed(target);
+                    } else {
+                        ctrl.notifyInvalid?.({ code: "noChildTabs" });
                     }
                 },
             ],
@@ -280,6 +530,8 @@
                 const node = selected ? tree.nodeOf(selected) : null;
                 if (node && tree.isNode(node)) {
                     run(node);
+                } else if (selected) {
+                    ctrl.notifyInvalid?.({ code: "pinnedCannotNest" });
                 }
             });
             commandset.append(command);
@@ -300,6 +552,6 @@
     }
 
 
-        return { createTreeMenu, createShortcuts };
+        return { createTreeMenu, createShortcuts, createNoticeToast };
     };
 })();

@@ -5,26 +5,31 @@
 </p>
 
 <h2 align="center">Turn Zen Browser's vertical sidebar into a clean, collapsible tab tree.</h2>
-<p align="center">Auto-nesting, branch guide lines, drag-and-drop depth selection, split-view inheritance, virtual parent tabs, SessionStore persistence, and 42-locale auto localization.</p>
+<p align="center">Auto-nesting, Tab Tree Navigator, customizable per-tree colors & guide lines, drag-and-drop depth selection, invalid-action guards with viewport toast feedback, split-view inheritance, virtual parent tabs, SessionStore persistence, clean uninstall, and 42-locale auto localization.</p>
 
 ## Main features
 
 - 🌳 **Automatic Parent-Child Nesting**: Links opened from a tab or Glance preview automatically nest underneath their opener tab up to the configurable depth cap (default **4 levels**, adjustable to unlimited or 2 / 4 / 6 / 8 levels), while address-bar new tabs and blank tabs stay top-level.
 - 📂 **Collapsible Branches & Smooth Animations**: Click the favicon twisty on hover, toggle `Alt + Shift + ↓`, or double-click blank space on a parent tab to expand/collapse branches. Collapsed parents display a sleek capsule count badge at the close-button slot (swapping to the close button on hover) and activity dots for audio playback or attention alerts.
-- 📐 **Crisp Guide Lines & Compact Mode Support**: Highlights the active branch path down to the selected tab with rounded 2px guide lines, and lets you click the collapsed count badge directly in compact sidebar mode to expand/collapse.
+- 🧭 **Tab Tree Navigator & Subtree Preview**: Hover the far left edge of the tab bar to browse parent tabs grouped across all windows and workspaces, pin the panel open, bulk-collapse or expand trees, inspect single-line non-wrapping previews showing both the hovered parent tab (with dashed divider) and its nested descendants, or click the **Tab Tree** heading to jump straight into mod preferences.
+- 🎨 **Customizable Tree Colors, Markers & Guide Lines**: Highlights the active branch path down to the selected tab with rounded 2px guide lines, supports per-tree auto colors or fixed color themes (`yellow`, `blue`, `green`, `purple`, `gray`), optional tinting for guide lines and count badges, parent indicator bars (`Top-level parents only` or `All parent tabs`), and compact sidebar badge toggling.
 - 🧩 **Virtual Parent Tabs for Essentials & Pinned Tabs**: Opening 2 or more links from the same Essentials or pinned tab automatically groups them under an active virtual parent tab—featuring Zen-native-first favicon sync, a clean Zen-tree layout rooted at the source button (with guide lines & click-to-switch child rows), a borderless bottom-right hover info icon, and automatic cleanup once empty.
-- 🖱️ **Smart Drag-and-Drop**: Drop onto a row's center (`25%–75%`) to nest as a child (auto-expanding collapsed targets on hover), or drag horizontally over a gap between branches to choose the exact insertion depth.
+- 🖱️ **Smart Drag-and-Drop & Invalid Action Guard**: Drop onto a row's center (`25%–75%`) to nest as a child (auto-expanding collapsed targets on hover), or drag horizontally over a gap between branches to choose the exact insertion depth. Invalid drags or impossible tree shortcuts (such as nesting under descendants, nesting pinned/Essential tabs, cross-workspace nesting, or exceeding max depth) are cleanly rejected and explained via a compact toast notification anchored to the bottom-right corner of the active webpage.
 - 🪟 **Zen Split-View & Multi-Select Ready**: Treats Zen Split View groups as single tree nodes with seamless pane handoff on close, and supports batch context-menu actions across multi-selected tabs.
-- 💾 **Session Persistence & Zero-Restart Unload**: Saves hierarchy, collapsed state, and `F2` renames in `SessionStore` with cross-window sync, multi-generation deferred parent recovery on undo-close/session restore, and full `window.addUnloadListener` hot-unload support.
-- 🌍 **42 Languages Built-In**: Automatically matches all 42 official Zen Browser UI locales (falling back to `zh-CN`), translating the tab context menu, virtual group pages, and Sine settings UI on the fly.
+- 💾 **Session Persistence, Hot-Unload & Full Uninstall Cleanup**: Saves hierarchy, collapsed state, and `F2` renames in `SessionStore` with cross-window sync, multi-generation deferred parent recovery on undo-close/session restore, full `window.addUnloadListener` hot-unload support, and thorough automatic state cleanup when removed via Sine.
+- 🌍 **42 Languages Built-In**: Automatically matches all 42 official Zen Browser UI locales (falling back to `zh-CN`), translating the tab context menu, navigator panel, invalid-action toasts, virtual group pages, and Sine settings UI on the fly.
 
 ---
 
 ## Preview
 
 <p align="center">
-  <img width="100%" alt="Tabs Tree Preview in Zen Browser" src="https://raw.githubusercontent.com/realSilasYang/Tabs-Tree/main/.assets/preview.png" />
+  <img width="100%" alt="Tabs Tree navigation panel and nested tab preview in Zen Browser" src="./.demo/output/preview.png" />
 </p>
+
+<!-- tabs-tree-demo-video:start -->
+[Watch the demo video](./.demo/output/tabs-tree-demo.mp4)
+<!-- tabs-tree-demo-video:end -->
 
 ---
 
@@ -39,6 +44,7 @@
 | Toggle branch collapse / expand | `Alt` + `Shift` + `↓` |
 | Drag to nest as child | Drag a tab over the middle (`25%–75%`) of a target tab row; hover briefly over a collapsed parent to auto-expand |
 | Drag to pick gap depth | Drag between branches and move pointer horizontally (`14px` per level) to adjust the insertion line depth |
+| Open Tab Tree Navigator | Hover the far left edge of the sidebar; click lock to keep open, hover rows to preview descendants, or click **Tab Tree** to open settings |
 | Batch operations | Multi-select tabs and open **Tab Tree** in the tab context menu |
 
 ---
@@ -74,6 +80,15 @@ Sine users can configure all options directly in **Settings → Sine Mods → Ta
 | `sine.tabs-tree.virtualDestroyOnEmpty` | `true` / `false` | Automatically close a virtual parent tab once all child tabs are closed or moved out. Default: `true`. |
 | `sine.tabs-tree.dblclickToggle` | `true` / `false` | Double-click empty space on a parent tab row to toggle expand/collapse. Default: `true`. |
 | `sine.tabs-tree.statusDot` | `true` / `false` | Show audio/blocked/attention indicator dots on collapsed parent icons. Default: `true`. |
+| `sine.tabs-tree.navigatorEnabled` | `true` / `false` | Show the left-edge hover Tab Tree Navigator panel across windows and workspaces. Default: `true`. |
+| `sine.tabs-tree.treeColor` | `"auto"` · `"yellow"` · `"blue"` · `"green"` · `"purple"` · `"gray"` | Assign distinct colors per tree in a workspace (`"auto"`) or use a single uniform color. Default: `"auto"`. |
+| `sine.tabs-tree.tintGuideLines` | `true` / `false` | Match sidebar tree guide lines to each tree's color (or neutral gray when disabled). Default: `true`. |
+| `sine.tabs-tree.tintCollapsedCount` | `true` / `false` | Match sidebar and navigator count badge backgrounds to each tree's color. Default: `false`. |
+| `sine.tabs-tree.showParentMarker` | `true` / `false` | Display an underline marker beneath parent tab icons even while expanded/collapsed. Default: `true`. |
+| `sine.tabs-tree.parentMarkerScope` | `"top"` · `"all"` | Mark only top-level tree roots (`"top"`) or every parent tab in nested levels (`"all"`). Default: `"top"`. |
+| `sine.tabs-tree.showCollapsedCount` | `true` / `false` | Show the subtree tab count badge on collapsed parent rows. Default: `true`. |
+| `sine.tabs-tree.includeParentInCount` | `true` / `false` | Include the parent tab itself in sidebar and navigator count badges. Default: `true`. |
+| `sine.tabs-tree.showGuideLines` | `true` / `false` | Show connecting tree guide lines when the sidebar is expanded. Default: `true`. |
 | `cmi-Switch-Icon-Package` | `0` off · `1` FluentUI · `2` ZenUI | Optional integration with [Context-Menu-Icons](https://github.com/Starry-AXQG/Context-Menu-Icons): hides submenu icons when `0` and matches ZenUI stroke weight when `2`. |
 
 ---
@@ -88,8 +103,8 @@ Tabs Tree ships with handcrafted translations for all **42 official Zen Browser 
 
 - `theme.json`: Standalone Sine Mod manifest (`supportsUnload: true`, Author Sheet runtime CSS injection).
 - `preferences.json`: Sine settings UI schema (with Simplified Chinese static fallback labels, dynamically localized at runtime across 42 locales).
-- `JS/Tabs_Tree.uc.js`: Entry controller, lifecycle/hot-unload manager, SessionStore restore coordinator, and settings localizer.
-- `JS/tabs_tree/`: On-demand submodules loaded via `Services.scriptloader` (`i18n.js`, `constants.js`, `tree.js`, `renderer.js`, `store.js`, `dnd.js`, `ui.js`).
+- `JS/Tabs_Tree.uc.js`: Entry controller, lifecycle/hot-unload manager, Sine uninstall cleaner, SessionStore restore coordinator, and settings localizer.
+- `JS/tabs_tree/`: On-demand submodules loaded via `Services.scriptloader` (`i18n.js`, `constants.js`, `tree.js`, `renderer.js`, `store.js`, `dnd.js`, `navigator.js`, `ui.js`).
 
 ---
 

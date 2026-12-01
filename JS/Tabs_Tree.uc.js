@@ -20,116 +20,35 @@
 (function () {
     "use strict";
 
-    const MOD_ID = "tabs-tree";
+    const RESOLVED_SCRIPT_URI = (() => {
+        try {
+            return String(Components.stack?.filename || new Error().fileName || "").split("?")[0];
+        } catch (_) {
+            return "";
+        }
+    })();
+    const MOD_ID =
+        RESOLVED_SCRIPT_URI.match(/^chrome:\/\/sine\/content\/([^/]+)\//)?.[1] || "tabs-tree";
     const SCRIPT_NAME = "Tabs_Tree";
     const CONTROLLER_KEY = "__tabsTreeController";
     const PREFS_I18N_CONTROLLER_KEY = "__tabsTreePrefsI18nController";
-    const SCRIPT_CHROME_URI = `chrome://sine/content/${MOD_ID}/JS/${SCRIPT_NAME}.uc.js`;
+    const SCRIPT_CHROME_URI =
+        RESOLVED_SCRIPT_URI || `chrome://sine/content/${MOD_ID}/JS/${SCRIPT_NAME}.uc.js`;
     const ACTIVE_SHEET_KEY = "__tabsTreeActiveStyleURI";
+    const STORE_KEY = "TabsTree";
+    const PREF_BRANCH = "sine.tabs-tree.";
+    const UNINSTALL_WATCHER_KEY = Symbol.for("tabs-tree.uninstallWatcher");
+    const SYNTHETIC_TAB_ID_RE = /^tt-\d+-\d+$/;
 
     if (window.closed) {
         return;
     }
 
-    const MOD_FACTORY_KEY = "__tabsTreeModFactory";
-    const SUBMOD_BASE_URI = `chrome://sine/content/${MOD_ID}/JS/tabs_tree/`;
-    const SUBMOD_CACHE_BUSTER = Date.now();
-
-    /** 通过 Services.scriptloader 按需加载内部子模块并注入最小依赖，避免多文件全局命名冲突。 */
-    function loadSubmodule(filename, deps) {
-        delete globalThis[MOD_FACTORY_KEY];
-        try {
-            Services.scriptloader.loadSubScriptWithOptions(
-                `${SUBMOD_BASE_URI}${filename}?v=${SUBMOD_CACHE_BUSTER}`,
-                { target: window, ignoreCache: true }
-            );
-            const factory = globalThis[MOD_FACTORY_KEY];
-            if (typeof factory !== "function") {
-                throw new Error(`[Sine:${SCRIPT_NAME}] 子模块未导出有效工厂函数: ${filename}`);
-            }
-            return factory(deps);
-        } finally {
-            delete globalThis[MOD_FACTORY_KEY];
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // 分支一：设置页 (about:preferences) — 仅挂接轻量多语言观察器翻译模组卡片与配置弹窗
-    // -------------------------------------------------------------------------
-    const pageHref = String(window.location?.href || "");
-    const isSettingsWindow =
-        pageHref.startsWith("about:preferences") ||
-        pageHref.startsWith("chrome://browser/content/preferences/");
-
-    if (isSettingsWindow) {
-        try {
-            globalThis[PREFS_I18N_CONTROLLER_KEY]?.destroy?.();
-        } catch (_) {}
-
-        const i18n = loadSubmodule("i18n.js", { Services });
-        let settingsStopped = false;
-        const unwatchSettings = i18n.watchSettingsDoc(document, window.MutationObserver);
-        const localePrefObs = {
-            observe: (subject, topic, data) => {
-                if (!settingsStopped && topic === "nsPref:changed" && data === "intl.locale.requested") {
-                    i18n.applyToSettingsDoc(document);
-                }
-            },
-        };
-        const appLocaleObs = {
-            observe: () => {
-                if (!settingsStopped) {
-                    i18n.applyToSettingsDoc(document);
-                }
-            },
-        };
-        try {
-            Services.prefs.addObserver?.("intl.locale.requested", localePrefObs);
-            Services.obs.addObserver?.(appLocaleObs, "intl:app-locales-changed");
-        } catch (_) {}
-
-        const destroySettingsI18n = () => {
-            if (settingsStopped) {
-                return;
-            }
-            settingsStopped = true;
-            window.removeEventListener("unload", destroySettingsI18n);
-            try {
-                Services.prefs.removeObserver?.("intl.locale.requested", localePrefObs);
-                Services.obs.removeObserver?.(appLocaleObs, "intl:app-locales-changed");
-            } catch (_) {}
-            unwatchSettings();
-            if (globalThis[PREFS_I18N_CONTROLLER_KEY]?.destroy === destroySettingsI18n) {
-                delete globalThis[PREFS_I18N_CONTROLLER_KEY];
-            }
-        };
-        globalThis[PREFS_I18N_CONTROLLER_KEY] = Object.freeze({ destroy: destroySettingsI18n });
-        window.addEventListener("unload", destroySettingsI18n, { once: true });
-        try {
-            (window.addUnloadListener || globalThis.addUnloadListener)?.(destroySettingsI18n);
-        } catch (_) {}
-        return;
-    }
-
-    // -------------------------------------------------------------------------
-    // 分支二：主浏览器窗口 (browser.xhtml) — 启动树标签页完整控制器
-    // -------------------------------------------------------------------------
-    if (pageHref !== "chrome://browser/content/browser.xhtml" || !window.gBrowser) {
-        return;
-    }
-
-    // 若窗口中已存在旧控制器（如热重载直接执行本文件），先彻底卸载旧实例
-    try {
-        globalThis[CONTROLLER_KEY]?.destroy?.();
-    } catch (err) {
-        console.error(`[Sine:${SCRIPT_NAME}] 清理旧实例失败:`, err);
-        return;
-    }
-
     // 自包含洋葱模型方法补丁工具：支持多层协同挂钩与无损卸载恢复（兼容 __sineOwnedPatchV2 协议）
     function createPatchSlot(target, key) {
+        const hasOwn = Object.hasOwn(target, key);
         const base = target[key];
-        const slot = { target, key, base, layers: [] };
+        const slot = { target, key, base, hasOwn, layers: [] };
         slot.dispatch = function (...args) {
             const layer = slot.layers.at(-1);
             return (layer?.fn || base).apply(this, args);
@@ -173,11 +92,730 @@
                     }
                     layer.fn = null;
                     if (!slot.layers.length && target[key] === slot.dispatch) {
-                        target[key] = slot.base;
+                        if (slot.hasOwn) {
+                            target[key] = slot.base;
+                        } else {
+                            delete target[key];
+                        }
                     }
                 },
             })
         );
+    }
+
+    function stripTtAttributesAndVars(el) {
+        if (!el) {
+            return;
+        }
+        if (el.attributes) {
+            for (const attr of [...el.attributes]) {
+                if (attr.name.startsWith("tt-")) {
+                    el.removeAttribute(attr.name);
+                }
+            }
+        }
+        el.classList?.remove?.("tt-twisty-hover");
+        if (el.style?.length) {
+            for (let i = el.style.length - 1; i >= 0; i--) {
+                const prop = el.style[i];
+                if (prop?.startsWith("--tt-")) {
+                    el.style.removeProperty(prop);
+                }
+            }
+        }
+    }
+
+    function isVirtualGroupUrl(url) {
+        if (typeof url !== "string" || !url.startsWith("data:text/html")) {
+            return false;
+        }
+        if (url.includes("data-tt-virtual-group")) {
+            return true;
+        }
+        try {
+            return decodeURIComponent(url).includes("data-tt-virtual-group");
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function hasVirtualCustomState(raw) {
+        if (!raw) {
+            return false;
+        }
+        try {
+            return !!JSON.parse(raw)?.virtual;
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function isVirtualTabState(state) {
+        if (!state || typeof state !== "object") {
+            return false;
+        }
+        if (hasVirtualCustomState(state.extData?.[STORE_KEY])) {
+            return true;
+        }
+        if (state.attributes && Object.hasOwn(state.attributes, "tt-virtual-group")) {
+            return true;
+        }
+        return Array.isArray(state.entries) && state.entries.some((e) => isVirtualGroupUrl(e?.url));
+    }
+
+    function isVirtualTab(win, tab) {
+        if (!tab) {
+            return false;
+        }
+        if (tab.hasAttribute?.("tt-virtual-group")) {
+            return true;
+        }
+        try {
+            if (hasVirtualCustomState(win.SessionStore?.getCustomTabValue?.(tab, STORE_KEY))) {
+                return true;
+            }
+        } catch (_) {}
+        try {
+            if (isVirtualGroupUrl(tab.linkedBrowser?.currentURI?.spec || "")) {
+                return true;
+            }
+        } catch (_) {}
+        try {
+            const rawState = win.SessionStore?.getTabState?.(tab);
+            if (rawState && isVirtualTabState(JSON.parse(rawState))) {
+                return true;
+            }
+        } catch (_) {}
+        return false;
+    }
+
+    function scrubTabDataEntry(tabData) {
+        let changed = false;
+        if (!tabData || typeof tabData !== "object") {
+            return false;
+        }
+        if (tabData.extData && Object.hasOwn(tabData.extData, STORE_KEY)) {
+            delete tabData.extData[STORE_KEY];
+            changed = true;
+            if (!Object.keys(tabData.extData).length) {
+                delete tabData.extData;
+            }
+        }
+        if (tabData.attributes) {
+            for (const key of Object.keys(tabData.attributes)) {
+                if (key.startsWith("tt-")) {
+                    delete tabData.attributes[key];
+                    changed = true;
+                }
+            }
+        }
+        return changed;
+    }
+
+    function scrubTabStateArray(list) {
+        if (!Array.isArray(list) || !list.length) {
+            return { list, changed: false };
+        }
+        let changed = false;
+        const filtered = [];
+        for (const item of list) {
+            const state = item?.state ?? item;
+            if (isVirtualTabState(state)) {
+                changed = true;
+                continue;
+            }
+            if (scrubTabDataEntry(state)) {
+                changed = true;
+            }
+            filtered.push(item);
+        }
+        return { list: filtered, changed };
+    }
+
+    function removeWindowOverlaysAndStyles(win) {
+        if (!win) {
+            return;
+        }
+        try {
+            win[CONTROLLER_KEY]?.destroy?.();
+        } catch (_) {}
+        try {
+            win.gTabsTree?.stop?.();
+        } catch (_) {}
+        try {
+            win[PREFS_I18N_CONTROLLER_KEY]?.destroy?.();
+        } catch (_) {}
+        const sheetUri = win[ACTIVE_SHEET_KEY];
+        if (sheetUri && win.windowUtils) {
+            try {
+                win.windowUtils.removeSheet(sheetUri, win.windowUtils.AUTHOR_SHEET);
+            } catch (_) {}
+        }
+        const doc = win.document;
+        if (doc) {
+            for (const id of [
+                "tt-parent-navigator",
+                "tt-parent-navigator-preview",
+                "tt-toast",
+                "tt-context-separator-above",
+                "tt-context-menu",
+                "tt-context-popup",
+                "tt-context-separator-below",
+                "tt-keyset",
+                "tt-commandset",
+                "tt-i18n-settings-style",
+                "theme-Tabs-Tree",
+            ]) {
+                doc.getElementById(id)?.remove?.();
+            }
+            for (const el of doc.querySelectorAll?.(
+                ".tt-twisty, .tt-count, .tt-status-dot, .tt-child-audio, .tt-guides"
+            ) || []) {
+                el.remove();
+            }
+            stripTtAttributesAndVars(doc.documentElement);
+            for (const container of [
+                doc.getElementById("tabbrowser-tabs"),
+                doc.getElementById("tabContextMenu"),
+            ]) {
+                if (!container) {
+                    continue;
+                }
+                for (const el of container.querySelectorAll?.("*") || []) {
+                    stripTtAttributesAndVars(el);
+                }
+            }
+        }
+        for (const key of [
+            "gTabsTree",
+            CONTROLLER_KEY,
+            PREFS_I18N_CONTROLLER_KEY,
+            "__tabsTreeModFactory",
+            ACTIVE_SHEET_KEY,
+        ]) {
+            try {
+                delete win[key];
+            } catch (_) {}
+        }
+    }
+
+    function purgeBrowserWindow(win) {
+        removeWindowOverlaysAndStyles(win);
+        const gb = win.gBrowser;
+        const ss = win.SessionStore;
+        if (!gb) {
+            return;
+        }
+
+        const allTabs = [...(gb.tabs || [])];
+        const virtualTabs = [];
+        const virtualSet = new Set();
+        for (const tab of allTabs) {
+            if (!tab || tab.closing) {
+                continue;
+            }
+            if (isVirtualTab(win, tab)) {
+                virtualTabs.push(tab);
+                virtualSet.add(tab);
+            }
+            try {
+                ss?.deleteCustomTabValue?.(tab, STORE_KEY);
+            } catch (_) {}
+        }
+
+        if (virtualTabs.length) {
+            const aliveNormal = allTabs.filter(
+                (t) =>
+                    t &&
+                    t.isConnected &&
+                    !t.closing &&
+                    !virtualSet.has(t) &&
+                    !t.hasAttribute?.("zen-empty-tab")
+            );
+            if (!aliveNormal.length && typeof gb.addTrustedTab === "function") {
+                try {
+                    const fallback = gb.addTrustedTab("about:newtab", {
+                        skipAnimation: true,
+                        inBackground: false,
+                    });
+                    if (fallback) {
+                        aliveNormal.push(fallback);
+                    }
+                } catch (_) {}
+            }
+            if (virtualSet.has(gb.selectedTab) && aliveNormal.length) {
+                const selectedWs = gb.selectedTab?.getAttribute?.("zen-workspace-id");
+                const vIds = new Set(virtualTabs.map((v) => v.id).filter(Boolean));
+                const nextSelection =
+                    aliveNormal.find((t) => vIds.has(t.getAttribute?.("tt-parent"))) ||
+                    (selectedWs
+                        ? aliveNormal.find(
+                              (t) => t.getAttribute?.("zen-workspace-id") === selectedWs
+                          )
+                        : null) ||
+                    aliveNormal[0];
+                if (nextSelection) {
+                    try {
+                        gb.selectedTab = nextSelection;
+                    } catch (_) {}
+                }
+            }
+            for (const vTab of virtualTabs) {
+                if (!vTab.isConnected || vTab.closing) {
+                    continue;
+                }
+                try {
+                    ss?.deleteCustomTabValue?.(vTab, STORE_KEY);
+                } catch (_) {}
+                try {
+                    gb.removeTab(vTab, {
+                        animate: false,
+                        suppressWarnAboutClosingWindow: true,
+                        skipPermitUnload: true,
+                        closeWindowWithLastTab: false,
+                        skipSessionStore: true,
+                    });
+                } catch (_) {}
+            }
+        }
+
+        for (const tab of [...(gb.tabs || [])]) {
+            try {
+                ss?.deleteCustomTabValue?.(tab, STORE_KEY);
+            } catch (_) {}
+            stripTtAttributesAndVars(tab);
+            if (SYNTHETIC_TAB_ID_RE.test(tab.id || "")) {
+                tab.removeAttribute("id");
+            }
+            try {
+                const cw = tab.linkedBrowser?.contentWindow;
+                const href = String(cw?.location?.href || "");
+                if (
+                    cw &&
+                    (href.startsWith("about:preferences") ||
+                        href.startsWith("chrome://browser/content/preferences/"))
+                ) {
+                    removeWindowOverlaysAndStyles(cw);
+                }
+            } catch (_) {}
+        }
+
+        for (const group of win.document?.querySelectorAll?.("tab-group") || []) {
+            stripTtAttributesAndVars(group);
+        }
+
+        try {
+            const closedTabs = ss?.getClosedTabDataForWindow?.(win) || [];
+            for (let i = closedTabs.length - 1; i >= 0; i--) {
+                const entry = closedTabs[i];
+                if (!isVirtualTabState(entry?.state)) {
+                    continue;
+                }
+                if (entry?.closedId != null && typeof ss.forgetClosedTabById === "function") {
+                    try {
+                        ss.forgetClosedTabById(entry.closedId, win);
+                    } catch (_) {
+                        ss.forgetClosedTab?.(win, i);
+                    }
+                } else if (typeof ss.forgetClosedTab === "function") {
+                    ss.forgetClosedTab(win, i);
+                }
+            }
+        } catch (err) {
+            console.warn(`[Sine:${SCRIPT_NAME}] 清理已关闭虚拟标签失败:`, err);
+        }
+    }
+
+    function scrubClosedSessionState(anyBrowserWin) {
+        const ss = anyBrowserWin?.SessionStore || window.SessionStore;
+        if (!ss) {
+            return;
+        }
+        try {
+            const closedWins = ss.getClosedWindowData?.();
+            if (Array.isArray(closedWins) && closedWins.length && anyBrowserWin) {
+                let anyChanged = false;
+                const cleaned = [];
+                for (const cw of closedWins) {
+                    const tabsRes = scrubTabStateArray(cw?.tabs);
+                    const closedTabsRes = scrubTabStateArray(cw?._closedTabs);
+                    if (tabsRes.changed) {
+                        cw.tabs = tabsRes.list;
+                        anyChanged = true;
+                    }
+                    if (closedTabsRes.changed) {
+                        cw._closedTabs = closedTabsRes.list;
+                        anyChanged = true;
+                    }
+                    if (Array.isArray(cw?.tabs) && cw.tabs.length > 0) {
+                        cleaned.push(cw);
+                    } else if (cw) {
+                        anyChanged = true;
+                    }
+                }
+                if (anyChanged && typeof ss.setWindowState === "function") {
+                    ss.setWindowState(anyBrowserWin, { _closedWindows: cleaned }, false);
+                }
+            }
+        } catch (_) {}
+
+        try {
+            for (const g of ss.getSavedTabGroups?.() || []) {
+                const live = ss.getSavedTabGroup?.(g.id);
+                if (!live?.tabs) {
+                    continue;
+                }
+                const res = scrubTabStateArray(live.tabs);
+                if (res.changed) {
+                    live.tabs = res.list;
+                }
+            }
+        } catch (_) {}
+    }
+
+    function clearModPreferences() {
+        const prefixes = MOD_ID === "tabs-tree" ? [PREF_BRANCH] : [PREF_BRANCH, `sine.${MOD_ID}.`];
+        for (const prefix of prefixes) {
+            try {
+                Services.prefs.deleteBranch(prefix);
+            } catch (_) {}
+            try {
+                for (const key of Services.prefs.getChildList(prefix)) {
+                    try {
+                        Services.prefs.clearUserPref(key);
+                    } catch (_) {}
+                }
+            } catch (_) {}
+        }
+        try {
+            Services.prefs.savePrefFile(null);
+        } catch (_) {}
+    }
+
+    async function performFullUninstallCleanup() {
+        clearModPreferences();
+
+        const browserWindows = [];
+        try {
+            const winEnum = Services.wm.getEnumerator(null);
+            while (winEnum.hasMoreElements()) {
+                const win = winEnum.getNext();
+                if (!win || win.closed) {
+                    continue;
+                }
+                if (win.gBrowser && win.location?.href === "chrome://browser/content/browser.xhtml") {
+                    browserWindows.push(win);
+                    purgeBrowserWindow(win);
+                } else {
+                    removeWindowOverlaysAndStyles(win);
+                }
+            }
+        } catch (_) {}
+
+        if (browserWindows[0]) {
+            scrubClosedSessionState(browserWindows[0]);
+        }
+
+        try {
+            const { SessionSaver } = ChromeUtils.importESModule(
+                "moz-src:///browser/components/sessionstore/SessionSaver.sys.mjs"
+            );
+            await SessionSaver?.run?.();
+        } catch (_) {}
+    }
+
+    function getSineManager() {
+        try {
+            if (window.SineAPI?.manager && typeof window.SineAPI.manager.removeMod === "function") {
+                return window.SineAPI.manager;
+            }
+        } catch (_) {}
+        try {
+            const mod = ChromeUtils.importESModule(
+                "chrome://userscripts/content/core/manager.sys.mjs"
+            );
+            if (mod?.default && typeof mod.default.removeMod === "function") {
+                return mod.default;
+            }
+        } catch (_) {}
+        return null;
+    }
+
+    async function isModRemovedFromDisk() {
+        try {
+            const { default: utils } = ChromeUtils.importESModule(
+                "chrome://userscripts/content/core/utils.sys.mjs"
+            );
+            const mods = await utils.getMods();
+            if (!mods || !Object.hasOwn(mods, MOD_ID)) {
+                return true;
+            }
+            const folder = utils.getModFolder?.(MOD_ID);
+            if (folder && !(await IOUtils.exists(folder))) {
+                return true;
+            }
+            return false;
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function ensureUninstallWatcher(preferOwner = false) {
+        const manager = getSineManager();
+        if (!manager) {
+            return null;
+        }
+        let watcher = manager[UNINSTALL_WATCHER_KEY];
+        if (!watcher) {
+            watcher = {
+                owner: null,
+                handle: null,
+                windows: new Map(),
+                unloadListeners: new Map(),
+                cleaning: false,
+                cleaned: false,
+                disposed: false,
+                quitObs: {
+                    observe(_subject, topic) {
+                        if (topic === "quit-application") {
+                            watcher.dispose();
+                        }
+                    },
+                },
+                disposeCurrentHook() {
+                    try {
+                        watcher.handle?.remove?.();
+                    } catch (_) {}
+                    watcher.handle = null;
+                    watcher.owner = null;
+                },
+                dispose() {
+                    if (watcher.disposed) {
+                        return;
+                    }
+                    watcher.disposed = true;
+                    watcher.disposeCurrentHook();
+                    for (const [win, onUnload] of watcher.unloadListeners) {
+                        try {
+                            win.removeEventListener("unload", onUnload);
+                        } catch (_) {}
+                    }
+                    watcher.unloadListeners.clear();
+                    watcher.windows.clear();
+                    try {
+                        Services.obs.removeObserver(watcher.quitObs, "quit-application");
+                    } catch (_) {}
+                    if (manager[UNINSTALL_WATCHER_KEY] === watcher) {
+                        delete manager[UNINSTALL_WATCHER_KEY];
+                    }
+                },
+            };
+            try {
+                Services.obs.addObserver(watcher.quitObs, "quit-application");
+            } catch (_) {}
+            manager[UNINSTALL_WATCHER_KEY] = watcher;
+        }
+
+        const armFromCurrentWindow = () => {
+            if (watcher.disposed) {
+                return;
+            }
+            watcher.disposeCurrentHook();
+            watcher.owner = window;
+            watcher.handle = patchMethod(
+                manager,
+                "removeMod",
+                (orig) =>
+                    async function (id, ...rest) {
+                        try {
+                            return await orig.call(this, id, ...rest);
+                        } finally {
+                            if (
+                                id === MOD_ID &&
+                                !watcher.cleaned &&
+                                !watcher.cleaning &&
+                                (await isModRemovedFromDisk())
+                            ) {
+                                watcher.cleaning = true;
+                                try {
+                                    await performFullUninstallCleanup();
+                                    watcher.cleaned = true;
+                                } catch (err) {
+                                    console.error(`[Sine:${SCRIPT_NAME}] 卸载彻底清理异常:`, err);
+                                } finally {
+                                    watcher.cleaning = false;
+                                    watcher.dispose();
+                                }
+                            }
+                        }
+                    }
+            );
+        };
+
+        const prevUnload = watcher.unloadListeners.get(window);
+        if (prevUnload) {
+            try {
+                window.removeEventListener("unload", prevUnload);
+            } catch (_) {}
+        }
+        const onWindowUnload = () => {
+            watcher.windows.delete(window);
+            watcher.unloadListeners.delete(window);
+            if (watcher.owner !== window) {
+                return;
+            }
+            let nextEntry = null;
+            for (const entry of watcher.windows) {
+                if (entry[0] && !entry[0].closed) {
+                    nextEntry = entry;
+                    if (entry[0].location?.href === "chrome://browser/content/browser.xhtml") {
+                        break;
+                    }
+                }
+            }
+            if (nextEntry) {
+                nextEntry[1]();
+            } else {
+                watcher.dispose();
+            }
+        };
+        watcher.windows.set(window, armFromCurrentWindow);
+        watcher.unloadListeners.set(window, onWindowUnload);
+        window.addEventListener("unload", onWindowUnload, { once: true });
+
+        if (!watcher.handle || watcher.owner === window || (preferOwner && watcher.owner?.location?.href !== "chrome://browser/content/browser.xhtml")) {
+            armFromCurrentWindow();
+        }
+        return watcher;
+    }
+
+    function scheduleFallbackUninstallCheck() {
+        let attempts = 0;
+        const delays = [120, 400, 1200];
+        const checkNext = () => {
+            const delay = delays[attempts++];
+            if (delay === undefined) {
+                return;
+            }
+            try {
+                const timer = Cc["@mozilla.org/timer;1"].createInstance(Ci.nsITimer);
+                timer.initWithCallback(
+                    {
+                        async notify() {
+                            if (await isModRemovedFromDisk()) {
+                                await performFullUninstallCleanup();
+                                return;
+                            }
+                            checkNext();
+                        },
+                    },
+                    delay,
+                    Ci.nsITimer.TYPE_ONE_SHOT
+                );
+            } catch (_) {}
+        };
+        checkNext();
+    }
+
+    const MOD_FACTORY_KEY = "__tabsTreeModFactory";
+    const SUBMOD_BASE_URI = `chrome://sine/content/${MOD_ID}/JS/tabs_tree/`;
+    const SUBMOD_CACHE_BUSTER = Date.now();
+
+    /** 通过 Services.scriptloader 按需加载内部子模块并注入最小依赖，避免多文件全局命名冲突。 */
+    function loadSubmodule(filename, deps) {
+        delete globalThis[MOD_FACTORY_KEY];
+        try {
+            Services.scriptloader.loadSubScriptWithOptions(
+                `${SUBMOD_BASE_URI}${filename}?v=${SUBMOD_CACHE_BUSTER}`,
+                { target: window, ignoreCache: true }
+            );
+            const factory = globalThis[MOD_FACTORY_KEY];
+            if (typeof factory !== "function") {
+                throw new Error(`[Sine:${SCRIPT_NAME}] 子模块未导出有效工厂函数: ${filename}`);
+            }
+            return factory(deps);
+        } finally {
+            delete globalThis[MOD_FACTORY_KEY];
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 分支一：设置页 (about:preferences) — 仅挂接轻量多语言观察器翻译模组卡片与配置弹窗
+    // -------------------------------------------------------------------------
+    const pageHref = String(window.location?.href || "");
+    const isSettingsWindow =
+        pageHref.startsWith("about:preferences") ||
+        pageHref.startsWith("chrome://browser/content/preferences/");
+
+    if (isSettingsWindow) {
+        try {
+            globalThis[PREFS_I18N_CONTROLLER_KEY]?.destroy?.();
+        } catch (_) {}
+
+        const watcher = ensureUninstallWatcher(false);
+        const i18n = loadSubmodule("i18n.js", { Services });
+        let settingsStopped = false;
+        const unwatchSettings = i18n.watchSettingsDoc(document, window.MutationObserver);
+        const localePrefObs = {
+            observe: (subject, topic, data) => {
+                if (!settingsStopped && topic === "nsPref:changed" && data === "intl.locale.requested") {
+                    i18n.applyToSettingsDoc(document);
+                }
+            },
+        };
+        const appLocaleObs = {
+            observe: () => {
+                if (!settingsStopped) {
+                    i18n.applyToSettingsDoc(document);
+                }
+            },
+        };
+        try {
+            Services.prefs.addObserver?.("intl.locale.requested", localePrefObs);
+            Services.obs.addObserver?.(appLocaleObs, "intl:app-locales-changed");
+        } catch (_) {}
+
+        const destroySettingsI18n = () => {
+            if (settingsStopped) {
+                return;
+            }
+            settingsStopped = true;
+            window.removeEventListener("unload", destroySettingsI18n);
+            try {
+                Services.prefs.removeObserver?.("intl.locale.requested", localePrefObs);
+                Services.obs.removeObserver?.(appLocaleObs, "intl:app-locales-changed");
+            } catch (_) {}
+            unwatchSettings();
+            if (globalThis[PREFS_I18N_CONTROLLER_KEY]?.destroy === destroySettingsI18n) {
+                delete globalThis[PREFS_I18N_CONTROLLER_KEY];
+            }
+            if (!watcher?.handle && !window.closed) {
+                scheduleFallbackUninstallCheck();
+            }
+        };
+        globalThis[PREFS_I18N_CONTROLLER_KEY] = Object.freeze({ destroy: destroySettingsI18n });
+        window.addEventListener("unload", destroySettingsI18n, { once: true });
+        try {
+            (window.addUnloadListener || globalThis.addUnloadListener)?.(destroySettingsI18n);
+        } catch (_) {}
+        return;
+    }
+
+    // -------------------------------------------------------------------------
+    // 分支二：主浏览器窗口 (browser.xhtml) — 启动树标签页完整控制器
+    // -------------------------------------------------------------------------
+    if (pageHref !== "chrome://browser/content/browser.xhtml" || !window.gBrowser) {
+        return;
+    }
+
+    const browserWatcher = ensureUninstallWatcher(true);
+
+    // 若窗口中已存在旧控制器（如热重载直接执行本文件），先彻底卸载旧实例
+    try {
+        globalThis[CONTROLLER_KEY]?.destroy?.();
+    } catch (err) {
+        console.error(`[Sine:${SCRIPT_NAME}] 清理旧实例失败:`, err);
+        return;
     }
 
     // =========================================================================
@@ -189,9 +827,12 @@
     const {
         ATTR,
         STATUS_ATTRS,
+        CHILD_ATTENTION_SELECTOR,
+        tabNeedsAttention,
         INDENT_PX,
         MAX_DEPTH_WALK,
-        PREF_BRANCH,
+        INCLUDE_PARENT_IN_COUNT,
+        NAVIGATOR_ENABLED,
         PREF_MAX_DEPTH,
         DEFAULT_MAX_DEPTH,
         getMaxTreeDepth,
@@ -220,7 +861,8 @@
     const Renderer = loadSubmodule("renderer.js", { C, window, document, gBrowser });
     const Store = loadSubmodule("store.js", { C, document, SessionStore });
     const DragAndDrop = loadSubmodule("dnd.js", { C, SCRIPT_NAME, patchMethod, document, gBrowser });
-    const { createTreeMenu, createShortcuts } = loadSubmodule("ui.js", {
+    const createParentNavigator = loadSubmodule("navigator.js", { C, Services, document, window, gBrowser });
+    const { createTreeMenu, createShortcuts, createNoticeToast } = loadSubmodule("ui.js", {
         C,
         window,
         document,
@@ -229,12 +871,13 @@
     });
 
     // =========================================================================
-    // 【模块 6：主控制器 (ZenTreeTabs)】
+    // 【模块 6：主控制器 (TabsTree)】
     // =========================================================================
 
     const MAX_CLOSED_META = 128;
+    const TAB_HOVER_EXPAND_DELAY_MS = 500;
 
-    class ZenTreeTabs {
+    class TabsTree {
         scriptURL = SCRIPT_CHROME_URI;
         tree = new Tree();
         renderer = new Renderer(this.tree);
@@ -259,12 +902,25 @@
                 this.tree.setCollapsedAttr(node, false);
                 this.rebuild(true);
             },
-            () => this.rebuild(true)
+            () => this.rebuild(true),
+            (reason, options) => {
+                if (reason) {
+                    this.notifyInvalid(reason, options);
+                } else {
+                    this.#noticeToast?.hide();
+                }
+            }
         );
 
         // -------- 微任务批处理队列与运行态标志 --------
         #flushQueued = false;
         #statusRefreshQueued = false;
+        #twistyHoverTab = null;
+        #parentNavigator = null;
+        #treeMenu = null;
+        #noticeToast = createNoticeToast();
+        #hoverExpandTarget = null;
+        #hoverExpandTimer = null;
         #pendingOpens = new Set();
         #pendingRestores = new Set();
         #pendingMoves = new Set();
@@ -333,6 +989,19 @@
         /** 初始化事件监听、Zen 原生补丁、快捷键/右键菜单，并恢复当前窗口已有会话树状态。 */
         init() {
             this.#activeTab = gBrowser.selectedTab;
+            const syncParentNavigator = () => {
+                if (isOptEnabled(NAVIGATOR_ENABLED)) {
+                    this.#parentNavigator ??= createParentNavigator();
+                } else {
+                    this.#parentNavigator?.destroy();
+                    this.#parentNavigator = null;
+                }
+            };
+            syncParentNavigator();
+            this.#cleanups.push(() => {
+                this.#parentNavigator?.destroy();
+                this.#parentNavigator = null;
+            });
             document.documentElement.style.setProperty("--tt-indent-step", `${INDENT_PX}px`);
             const syncCmiZenUiFlag = () => {
                 let isZenUi = false;
@@ -357,7 +1026,15 @@
                         typeof data === "string" &&
                         data.startsWith(PREF_BRANCH)
                     ) {
+                        if (data === PREF_BRANCH + NAVIGATOR_ENABLED) {
+                            syncParentNavigator();
+                            return;
+                        }
                         this.rebuild();
+                        if (data === PREF_BRANCH + INCLUDE_PARENT_IN_COUNT) {
+                            // 等其他窗口也刷新侧栏角标后，再同步当前打开的面板。
+                            queueMicrotask(() => this.#parentNavigator?.refreshCounts());
+                        }
                     }
                 },
             };
@@ -389,6 +1066,9 @@
             window.addEventListener("mousedown", this, true);
             window.addEventListener("click", this, true);
             window.addEventListener("dblclick", this, true);
+            window.addEventListener("mouseover", this, true);
+            window.addEventListener("mousemove", this, true);
+            window.addEventListener("mouseout", this, true);
             this.#cleanups.push(
                 () => {
                     try {
@@ -405,6 +1085,12 @@
                     window.removeEventListener("mousedown", this, true);
                     window.removeEventListener("click", this, true);
                     window.removeEventListener("dblclick", this, true);
+                    window.removeEventListener("mouseover", this, true);
+                    window.removeEventListener("mousemove", this, true);
+                    window.removeEventListener("mouseout", this, true);
+                    this.#setTwistyHover(null);
+                    this.#setHoverExpandTarget(null);
+                    this.tree.hoverExpanded.clear();
                 },
                 this.#attachClosePatches(),
                 this.#attachOpenAnimationPatch(),
@@ -412,8 +1098,9 @@
                 this.#attachVirtualFrameBridge(),
                 this.#attachDelayedSwitchBridge(),
                 this.dnd.attach(),
-                createTreeMenu(this),
-                createShortcuts(this)
+                (this.#treeMenu = createTreeMenu(this)).destroy,
+                createShortcuts(this),
+                () => this.#noticeToast?.destroy()
             );
 
             for (const tab of gBrowser.tabs) {
@@ -1036,6 +1723,7 @@
                     }
                     if (next) {
                         const node = this.nodeOf(next);
+                        this.#keepSelectedHoverBranchesOpen(node);
                         if (node?.hasAttribute(ATTR.hidden)) {
                             this.#expandAncestors(node);
                         }
@@ -1044,6 +1732,7 @@
                             this.#scheduleActiveVirtualSync();
                         }
                     }
+                    this.#parentNavigator?.refreshSelection();
                     this.scheduleFlush();
                     break;
                 }
@@ -1132,7 +1821,35 @@
                     }
                     break;
                 }
+                case "mouseover":
+                case "mousemove":
+                    if (this.#parentNavigator?.move(event)) {
+                        this.#setTwistyHover(null);
+                        this.#restoreHoverCollapsed();
+                        break;
+                    }
+                    this.#setTwistyHover(isSidebarExpanded() ? this.#expandedTwistyTab(event) : null);
+                    if (gBrowser.tabContainer.contains(target)) {
+                        const tab = target.closest?.(".tabbrowser-tab");
+                        this.#setHoverExpandTarget(event.buttons || !tab ? null : this.nodeOf(tab));
+                    } else {
+                        this.#restoreHoverCollapsed();
+                    }
+                    break;
+                case "mouseout":
+                    if (!event.relatedTarget) {
+                        this.#setTwistyHover(null);
+                        if (target?.ownerDocument === document) this.#parentNavigator?.leaveWindow(event);
+                    }
+                    if (gBrowser.tabContainer.contains(target) && !gBrowser.tabContainer.contains(event.relatedTarget)) {
+                        this.#restoreHoverCollapsed();
+                    }
+                    break;
                 case "mousedown":
+                    clearTimeout(this.#hoverExpandTimer);
+                    this.#hoverExpandTimer = null;
+                    this.#onTwistyMouse(event);
+                    break;
                 case "click":
                     this.#onTwistyMouse(event);
                     break;
@@ -2093,7 +2810,7 @@
             return fallback;
         }
 
-        #focusTabSafely(target) {
+        focusTab(target) {
             if (!target?.isConnected || target.closing) {
                 return;
             }
@@ -2102,14 +2819,17 @@
                 this.#expandAncestors(node);
             }
             if (typeof window.gZenWorkspaces?.switchTabIfNeeded === "function") {
-                Promise.resolve(window.gZenWorkspaces.switchTabIfNeeded(target)).catch(() => {
+                return Promise.resolve(window.gZenWorkspaces.switchTabIfNeeded(target)).catch(() => {
                     if (target.isConnected && !target.closing) {
                         gBrowser.selectedTab = target;
                     }
                 });
-            } else {
-                gBrowser.selectedTab = target;
             }
+            gBrowser.selectedTab = target;
+        }
+
+        openTreeContextMenu(tab, screenX, screenY) {
+            if (!this.#stopped) this.#treeMenu?.open(tab, screenX, screenY);
         }
 
         #jumpToVirtualOpener(virtualTab) {
@@ -2118,7 +2838,7 @@
             }
             const target = this.#resolveJumpTargetTab(virtualTab, true);
             if (target) {
-                this.#focusTabSafely(target);
+                this.focusTab(target);
                 return;
             }
             const meta = this.#getVirtualMeta(virtualTab, true);
@@ -2168,6 +2888,7 @@
             const depths = items.map((x) => x.depth);
             const children = [];
             const selectedTab = gBrowser.selectedTab;
+            const includeParent = isOptEnabled(INCLUDE_PARENT_IN_COUNT, true);
             for (let i = 0; i < items.length; i++) {
                 const { node, depth, lead, members } = items[i];
                 const continues = new Array(depth).fill(false);
@@ -2186,6 +2907,7 @@
                 const collapsed = tree.isCollapsed(node);
                 let foldCount = 0;
                 if (collapsed) {
+                    foldCount = includeParent ? 1 : 0;
                     for (let j = i + 1; j < items.length && depths[j] > depth; j++) {
                         foldCount++;
                     }
@@ -2316,7 +3038,7 @@
             }
             const target = this.#virtualChildTargets.get(virtualTab)?.get(childKey);
             if (target?.isConnected && !target.closing) {
-                this.#focusTabSafely(target);
+                this.focusTab(target);
             }
         }
 
@@ -4247,27 +4969,104 @@
 
         #isMirroredChange() {
             const active = Services.focus.activeWindow;
-            return !!active && active !== window && !!active.gZenTreeTabs;
+            return !!active && active !== window && !!active.gTabsTree;
+        }
+
+        /** 以原生背景和标题为边界，同时保留其中的原生按钮行为。 */
+        #expandedTwistyTab(event) {
+            const target = event.target;
+            const tab = target.closest?.(`.tabbrowser-tab[${ATTR.twisty}]`);
+            if (
+                !tab ||
+                document.documentElement.hasAttribute("zen-renaming-tab") ||
+                target.closest?.(".tab-audio-button, .tab-reset-pin-button, .tab-note-icon, button, moz-button, input")
+            ) {
+                return null;
+            }
+            const background = tab.querySelector(":scope > .tab-stack > .tab-background");
+            if (!background) {
+                return null;
+            }
+            const utils = window.windowUtils;
+            const rect = utils.getBoundsWithoutFlushing(background);
+            const { clientX, clientY } = event;
+            if (clientX < rect.left || clientX >= rect.right || clientY < rect.top || clientY >= rect.bottom) {
+                return null;
+            }
+            const label = tab.querySelector(".tab-label-container");
+            const labelRect = label && utils.getBoundsWithoutFlushing(label);
+            if (!labelRect?.width) {
+                return target.closest?.(".tab-icon-stack") ? tab : null;
+            }
+            const beforeLabel = getComputedStyle(tab).direction === "rtl"
+                ? clientX >= labelRect.right
+                : clientX < labelRect.left;
+            return beforeLabel ? tab : null;
+        }
+
+        #setTwistyHover(tab) {
+            if (tab === this.#twistyHoverTab) {
+                return;
+            }
+            this.#twistyHoverTab?.removeAttribute("tt-twisty-hover");
+            this.#twistyHoverTab = tab;
+            tab?.setAttribute("tt-twisty-hover", "");
+        }
+
+        #setHoverExpandTarget(node) {
+            if (node === this.#hoverExpandTarget) {
+                return;
+            }
+            clearTimeout(this.#hoverExpandTimer);
+            this.#hoverExpandTimer = null;
+            this.#hoverExpandTarget = node;
+            const tree = this.tree;
+            if (!tree.isCollapsed(node) || !node.hasAttribute(ATTR.hasChildren)) {
+                return;
+            }
+            this.#hoverExpandTimer = setTimeout(() => {
+                this.#hoverExpandTimer = null;
+                if (
+                    tree.isNode(node) &&
+                    node.matches(":hover") &&
+                    tree.isCollapsed(node) &&
+                    node.hasAttribute(ATTR.hasChildren) &&
+                    !node.hasAttribute(ATTR.hidden)
+                ) {
+                    tree.hoverExpanded.add(node);
+                    this.rebuild(true);
+                }
+            }, TAB_HOVER_EXPAND_DELAY_MS);
+        }
+
+        #keepSelectedHoverBranchesOpen(selectedNode) {
+            const tree = this.tree;
+            for (const node of tree.hoverExpanded) {
+                if (tree.isAncestor(node, selectedNode)) {
+                    tree.setCollapsedAttr(node, false);
+                }
+            }
+        }
+
+        #restoreHoverCollapsed() {
+            this.#setHoverExpandTarget(null);
+            if (!this.tree.hoverExpanded.size) {
+                return;
+            }
+            this.#keepSelectedHoverBranchesOpen(this.nodeOf(gBrowser.selectedTab));
+            this.tree.hoverExpanded.clear();
+            this.rebuild(true);
         }
 
         #onTwistyMouse(event) {
             if (event.button !== 0) {
                 return;
             }
-            const tab = event.target.closest?.(`.tabbrowser-tab[${ATTR.twisty}]`);
+            const tab = isSidebarExpanded()
+                ? this.#expandedTwistyTab(event)
+                : event.target.closest?.(".tt-count")?.closest(`.tabbrowser-tab[${ATTR.twisty}]`);
             if (!tab) {
                 return;
-            }
-            if (isSidebarExpanded()) {
-                const icon = event.target.closest?.(".tab-icon-stack");
-                if (!icon || !tab.contains(icon)) {
-                    return;
-                }
-            } else {
-                const badge = event.target.closest?.(".tt-count");
-                if (!badge || !tab.contains(badge)) {
-                    return;
-                }
             }
             event.stopPropagation();
             event.preventDefault();
@@ -4295,8 +5094,9 @@
             if (!tab || !gBrowser.isTab(tab)) {
                 return;
             }
-            // 图标区已由单击切换折叠接管，按钮/重命名输入框保持原生交互
+            // 展开箭头的点击区域已由单击接管，按钮和编辑框保持原生交互。
             if (
+                this.#expandedTwistyTab(event) ||
                 target.closest(
                     ".tab-icon-stack, .tt-count, .tab-close-button, .tab-reset-button, .tab-reset-pin-button, .tab-audio-button, .tab-note-icon, .tab-editor-container, #tab-label-input, button, moz-button, input"
                 )
@@ -4515,9 +5315,43 @@
             this.#cleanupEmptyVirtualGroups();
             const selected = gBrowser.selectedTab;
             this.renderer.render(selected ? this.nodeOf(selected) : null, { animate });
+            this.#parentNavigator?.refreshBulkState();
             this.store.persistAll();
             if (selected?.isConnected && !selected.closing && selected.hasAttribute(ATTR.virtualGroup)) {
                 this.#pushVirtualCardUpdate(selected);
+            }
+        }
+
+        /** 展开指定分支，并定位原先显示绿点的分支里第一个需要关注的后代标签。 */
+        #expandBranches(nodes, candidates = nodes) {
+            const tree = this.tree;
+            let target = null;
+            if (isOptEnabled("statusDot", true)) {
+                for (const node of candidates) {
+                    if (
+                        node.hasAttribute(ATTR.hidden) ||
+                        !tree.isCollapsed(node) ||
+                        !tree.leadOf(node)?.matches(CHILD_ATTENTION_SELECTOR)
+                    ) {
+                        continue;
+                    }
+                    target = tree.descendantsOf(node, true)
+                        .flatMap((descendant) => tree.membersOf(descendant))
+                        .find(tabNeedsAttention);
+                    if (target) {
+                        break;
+                    }
+                }
+            }
+            for (const node of nodes) {
+                tree.setCollapsedAttr(node, false);
+            }
+            if (target) {
+                this.#expandAncestorChain(tree.parentOf(this.nodeOf(target)));
+            }
+            this.rebuild(true);
+            if (target) {
+                this.focusTab(target);
             }
         }
 
@@ -4526,10 +5360,14 @@
             if (collapsed === tree.isCollapsed(node)) {
                 return;
             }
-            if (collapsed && tree.isAncestor(node, this.nodeOf(gBrowser.selectedTab))) {
+            if (!collapsed) {
+                this.#expandBranches([node]);
+                return;
+            }
+            if (tree.isAncestor(node, this.nodeOf(gBrowser.selectedTab))) {
                 gBrowser.selectedTab = tree.leadOf(node);
             }
-            tree.setCollapsedAttr(node, collapsed);
+            tree.setCollapsedAttr(node, true);
             this.rebuild(true);
         }
 
@@ -4539,31 +5377,85 @@
 
         setAllCollapsed(collapsed) {
             const tree = this.tree;
+            const parents = tree.allNodes().filter((node) => node.hasAttribute(ATTR.hasChildren));
             const selected = this.nodeOf(gBrowser.selectedTab);
-            for (const node of tree.allNodes()) {
-                if (node.hasAttribute(ATTR.hasChildren)) {
-                    if (collapsed && tree.isAncestor(node, selected) && !tree.parentOf(node)) {
-                        gBrowser.selectedTab = tree.leadOf(node);
-                    }
-                    tree.setCollapsedAttr(node, collapsed);
+            if (!collapsed) {
+                const activeSection =
+                    window.gZenWorkspaces?.activeWorkspaceStrip ?? selected?.parentElement;
+                this.#expandBranches(
+                    parents,
+                    parents.filter((node) => node.parentElement === activeSection)
+                );
+                return;
+            }
+            for (const node of parents) {
+                if (tree.isAncestor(node, selected) && !tree.parentOf(node)) {
+                    gBrowser.selectedTab = tree.leadOf(node);
                 }
+                tree.setCollapsedAttr(node, true);
             }
             this.rebuild(true);
         }
 
+        /** 在当前激活网页右下角显示操作无效/受限的轻量提示气泡。 */
+        notifyInvalid(reason, options = {}) {
+            if (this.#stopped || !reason?.code) {
+                return;
+            }
+            const notices = i18n.strings?.notices || {};
+            const template = notices[reason.code] || "";
+            if (!template) {
+                return;
+            }
+            const depthVal = String(reason.maxDepth ?? getMaxTreeDepth() ?? "");
+            const message = template.replaceAll("{n}", depthVal);
+            const icon = options.icon || (reason.code === "maxDepth" ? "error" : "cancel");
+            this.#noticeToast?.show(message, { ...options, icon });
+        }
+
+        #explainNestRejection(nodes, target) {
+            const tree = this.tree;
+            const list = Array.isArray(nodes) ? nodes : [nodes];
+            const roots = this.normalizeActionRoots(list);
+            if (!roots.length || !target || !tree.isNode(target)) {
+                return { code: "pinnedCannotNest" };
+            }
+            const rootSet = new Set(roots);
+            if (rootSet.has(target) || roots.some((r) => tree.isAncestor(r, target))) {
+                return { code: "selfDescendant" };
+            }
+            if (roots.some((r) => r.parentElement !== target.parentElement)) {
+                return { code: "crossWorkspace" };
+            }
+            const maxDepth = getMaxTreeDepth();
+            if (maxDepth > 0) {
+                const targetDepth = tree.depthOf(target);
+                if (
+                    targetDepth >= maxDepth ||
+                    roots.some((r) => targetDepth + 1 + tree.subtreeHeightOf(r) > maxDepth)
+                ) {
+                    return { code: "maxDepth", maxDepth };
+                }
+            }
+            return null;
+        }
+
         selectParentNode(node) {
-            const targetNode = this.tree.isNode(node)
-                ? node
-                : this.nodeOf(gBrowser.selectedTab);
-            if (!targetNode) {
+            const selected = node ?? gBrowser.selectedTab;
+            const targetNode = this.tree.isNode(selected) ? selected : this.nodeOf(selected);
+            if (!targetNode || !this.tree.isNode(targetNode)) {
+                if (selected) {
+                    this.notifyInvalid({ code: "pinnedCannotNest" });
+                }
                 return false;
             }
             const parent = this.tree.parentOf(targetNode);
             const tab = parent ? this.tree.leadOf(parent) : null;
             if (!tab?.isConnected || tab.closing) {
+                this.notifyInvalid({ code: "noParentTab" });
                 return false;
             }
-            this.#focusTabSafely(tab);
+            this.focusTab(tab);
             return true;
         }
 
@@ -4646,15 +5538,22 @@
                 return;
             }
             const collapse = parents.some((n) => !tree.isCollapsed(n));
+            if (!collapse) {
+                parents.sort((a, b) =>
+                    a === b ? 0 : a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
+                );
+                this.#expandBranches(parents);
+                return;
+            }
             const selectedNode = this.nodeOf(gBrowser.selectedTab);
             for (const n of parents) {
-                if (collapse && selectedNode && tree.isAncestor(n, selectedNode)) {
+                if (selectedNode && tree.isAncestor(n, selectedNode)) {
                     const topCollapsed =
                         parents.find((p) => !tree.parentOf(p) && tree.isAncestor(p, selectedNode)) ??
                         n;
                     gBrowser.selectedTab = tree.leadOf(topCollapsed);
                 }
-                tree.setCollapsedAttr(n, collapse);
+                tree.setCollapsedAttr(n, true);
             }
             this.rebuild(true);
         }
@@ -4663,6 +5562,10 @@
             const tree = this.tree;
             const roots = this.normalizeActionRoots(nodes);
             if (!this.canNestNodesUnder(roots, target)) {
+                const reason = this.#explainNestRejection(nodes, target);
+                if (reason) {
+                    this.notifyInvalid(reason);
+                }
                 return;
             }
             for (const r of roots) {
@@ -4679,18 +5582,28 @@
         }
 
         nestUnderSiblingAbove(node) {
-            const sibling = this.tree.isNode(node) && this.tree.previousSibling(node);
-            if (sibling) {
-                this.nestNodesUnder([node], sibling);
+            if (!this.tree.isNode(node)) {
+                this.notifyInvalid({ code: "pinnedCannotNest" });
+                return;
             }
+            const sibling = this.tree.previousSibling(node);
+            if (!sibling) {
+                this.notifyInvalid({ code: "noSiblingAbove" });
+                return;
+            }
+            this.nestNodesUnder([node], sibling);
         }
 
         moveNodesOut(nodes) {
             const tree = this.tree;
-            const targets = this.normalizeActionRoots(nodes)
-                .filter((r) => !!tree.parentOf(r))
-                .reverse();
+            const roots = this.normalizeActionRoots(nodes);
+            if (!roots.length) {
+                this.notifyInvalid({ code: "pinnedCannotNest" });
+                return;
+            }
+            const targets = roots.filter((r) => !!tree.parentOf(r)).reverse();
             if (!targets.length) {
+                this.notifyInvalid({ code: "alreadyTopLevel" });
                 return;
             }
             for (const r of targets) {
@@ -4708,10 +5621,14 @@
 
         detachNodesFromTree(nodes) {
             const tree = this.tree;
-            const targets = this.normalizeActionRoots(nodes)
-                .filter((r) => !!tree.parentOf(r))
-                .reverse();
+            const roots = this.normalizeActionRoots(nodes);
+            if (!roots.length) {
+                this.notifyInvalid({ code: "pinnedCannotNest" });
+                return;
+            }
+            const targets = roots.filter((r) => !!tree.parentOf(r)).reverse();
             if (!targets.length) {
+                this.notifyInvalid({ code: "notInTree" });
                 return;
             }
             for (const r of targets) {
@@ -4926,14 +5843,14 @@
             if (!(await waitUntilZenReady(token))) {
                 return;
             }
-            if (window.gZenTreeTabs && window.gZenTreeTabs !== activeInstance) {
+            if (window.gTabsTree && window.gTabsTree !== activeInstance) {
                 try {
-                    window.gZenTreeTabs.stop?.();
+                    window.gTabsTree.stop?.();
                 } catch (_) {}
             }
-            const instance = new ZenTreeTabs(() => stop());
+            const instance = new TabsTree(() => stop());
             activeInstance = instance;
-            window.gZenTreeTabs = instance;
+            window.gTabsTree = instance;
             loadAuthorSheet();
             instance.init();
         })().catch((err) => {
@@ -4954,8 +5871,8 @@
             } catch (err) {
                 console.error(`[Sine:${SCRIPT_NAME}] 停止异常:`, err);
             }
-            if (window.gZenTreeTabs === instance) {
-                delete window.gZenTreeTabs;
+            if (window.gTabsTree === instance) {
+                delete window.gTabsTree;
             }
         }
         removeAuthorSheet();
@@ -4970,6 +5887,9 @@
         stop();
         if (globalThis[CONTROLLER_KEY]?.destroy === destroy) {
             delete globalThis[CONTROLLER_KEY];
+        }
+        if (!browserWatcher?.handle && !window.closed) {
+            scheduleFallbackUninstallCheck();
         }
     }
 
