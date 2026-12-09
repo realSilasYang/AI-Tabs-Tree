@@ -36,7 +36,7 @@
 ## 1. 运行态文件清单与模块架构
 
 ### 运行态白名单（共 18 个核心文件）
-- `theme.json`：Sine 模组清单（`id: "tabs-tree"`，`js: true`，`supportsUnload: true`）。**不声明静态 `style.chrome`**，所有运行期样式由 JS 通过 `windowUtils.loadSheet(..., AUTHOR_SHEET)` 动态注册，以支持无重启热卸载与彻底清理。
+- `theme.json`：Sine 模组清单（`id: "tabs-tree"`，通过 `scripts` 声明 JS 入口，`supportsUnload: true`；**严禁使用已废弃的 `"js": true` 字段**，否则会被 Sine Store 审核拒绝）。**不声明静态 `style.chrome`**，所有运行期样式由 JS 通过 `windowUtils.loadSheet(..., AUTHOR_SHEET)` 动态注册，以支持无重启热卸载与彻底清理。
 - `preferences.json`：Sine 设置页「齿轮」配置按钮入口占位文件，引导进入独立设置页。
 - `settings.html` / `styles/settings.css` / `icons/favicon.svg`：独立多路由设置页（`chrome://sine/content/tabs-tree/settings.html`）。
 - `JS/Tabs_Tree.uc.js`：**唯一暴露给 Sine 的 `.uc.js` 入口控制器**（注入目标：`browser.xhtml`、`about:preferences*`、`chrome://browser/content/preferences/*`）。负责生命周期与热卸载、Sine 卸载彻底清理、跨窗口会话同步、撤销关闭多代恢复协调、垂直标签栏滚动位置恢复及 AI 智能整理编排。

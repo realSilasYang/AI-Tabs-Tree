@@ -20,7 +20,6 @@
     "i18n"
   ],
   "preferences": "preferences.json",
-  "js": true,
   "supportsUnload": true,
   "ai": "partial",
   "scripts": {
