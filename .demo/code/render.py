@@ -122,13 +122,30 @@ LOCALE_SPECS = {
         "preview_name": "preview.png",
         "video_name": "tabs-tree-demo.mp4",
         "readme_name": "README.md",
+        "readme_paths": (
+            "README.md",
+            "docs/README.zh-HK.md",
+            "docs/README.zh-TW.md",
+        ),
         "readme_label": "观看演示视频",
         "pref_language": "auto",
     },
     "en-US": {
         "preview_name": "preview.en.png",
         "video_name": "tabs-tree-demo.en.mp4",
-        "readme_name": "README.en.md",
+        "readme_name": "docs/README.en.md",
+        "readme_paths": (
+            "docs/README.en.md",
+            "docs/README.ja.md",
+            "docs/README.vi.md",
+            "docs/README.ko.md",
+            "docs/README.es.md",
+            "docs/README.fr.md",
+            "docs/README.pt.md",
+            "docs/README.ru.md",
+            "docs/README.de.md",
+            "docs/README.it.md",
+        ),
         "readme_label": "Watch the demo video",
         "pref_language": "en-US",
     },
@@ -394,9 +411,10 @@ def encode(frames, folder, output):
         "-safe", "0", "-f", "concat", "-threads", "2", "-i", str(playlist),
         "-i", str(soundtrack),
         "-map", "0:v:0", "-map", "1:a:0",
-        "-vf", f"fps={FPS},scale=out_color_matrix=bt709,format=yuv420p", "-frames:v", str(end),
-        "-c:v", "libx264", "-threads", "4", "-preset", "veryfast", "-crf", "16",
-        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+        "-vf", f"fps={FPS},hqdn3d=1.2:1.2:2:2,scale=out_color_matrix=bt709,format=yuv420p", "-frames:v", str(end),
+        "-c:v", "libx264", "-threads", "4", "-preset", "slow", "-crf", "24",
+        "-maxrate", "1500k", "-bufsize", "3000k",
+        "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
         "-color_range", "tv", "-colorspace", "bt709", "-color_trc", "bt709",
         "-color_primaries", "bt709", "-shortest", "-movflags", "+faststart", str(output),
     ], check=True)
@@ -418,37 +436,42 @@ def update_readme_video(project, locale, video, video_url=None, force_local=Fals
         return
 
     spec = LOCALE_SPECS[locale]
-    filename = spec["readme_name"]
     label = spec["readme_label"]
-    readme = project / filename
-    if not readme.is_file():
-        return
-
-    link = "./" + quote(video.relative_to(project).as_posix()) if video.is_relative_to(project) else ""
     start = "<!-- tabs-tree-demo-video:start -->"
     end = "<!-- tabs-tree-demo-video:end -->"
-    original = readme.read_bytes().decode("utf-8")
-    before, opening, remainder = original.partition(start)
-    block, closing, after = remainder.partition(end)
-    if not opening or not closing:
-        raise ValueError(f"Missing demo video markers in {readme}")
+    other_locale = "zh-CN" if locale == "en-US" else "en-US"
+    other_block = _extract_readme_video_block(project / LOCALE_SPECS[other_locale]["readme_name"])
 
-    if not video_url and not force_local and "https://github.com/user-attachments/assets/" in block:
-        # Guard: never let README.md keep a duplicated zh-CN user-attachments URL from pre-bilingual builds.
-        other_locale = "zh-CN" if locale == "en-US" else "en-US"
-        other_block = _extract_readme_video_block(project / LOCALE_SPECS[other_locale]["readme_name"])
-        if locale != "en-US" or block.strip() != other_block:
-            return
+    for rel_path in spec["readme_paths"]:
+        readme = project / rel_path
+        if not readme.is_file():
+            continue
 
-    newline = "\r\n" if block.startswith("\r\n") else "\n"
-    body = video_url.strip() if video_url else f"[{label}]({link})"
-    inner = f"{newline * 2}{body}{newline * 2}" if video_url else f"{newline}{body}{newline}"
-    updated = f"{before}{start}{inner}{end}{after}"
-    if updated != original:
-        with tempfile.TemporaryDirectory(prefix="tt-readme-", dir=project) as temp:
-            staged = Path(temp) / filename
-            staged.write_bytes(updated.encode("utf-8"))
-            staged.replace(readme)
+        rel_video = os.path.relpath(video, readme.parent).replace("\\", "/") if video.is_relative_to(project) else ""
+        if rel_video and not rel_video.startswith("."):
+            rel_video = "./" + rel_video
+        link = quote(rel_video, safe="/.") if rel_video else ""
+
+        original = readme.read_bytes().decode("utf-8")
+        before, opening, remainder = original.partition(start)
+        block, closing, after = remainder.partition(end)
+        if not opening or not closing:
+            raise ValueError(f"Missing demo video markers in {readme}")
+
+        if not video_url and not force_local and "https://github.com/user-attachments/assets/" in block:
+            # Guard: never keep a duplicated zh-CN user-attachments URL inside en-US/international READMEs.
+            if locale != "en-US" or block.strip() != other_block:
+                continue
+
+        newline = "\r\n" if block.startswith("\r\n") else "\n"
+        body = video_url.strip() if video_url else f"[{label}]({link})"
+        inner = f"{newline * 2}{body}{newline * 2}" if video_url else f"{newline}{body}{newline}"
+        updated = f"{before}{start}{inner}{end}{after}"
+        if updated != original:
+            with tempfile.TemporaryDirectory(prefix="tt-readme-", dir=readme.parent) as temp:
+                staged = Path(temp) / readme.name
+                staged.write_bytes(updated.encode("utf-8"))
+                staged.replace(readme)
 
 
 def main():
@@ -464,8 +487,8 @@ def main():
     )
     parser.add_argument("--output", type=Path, default=None, help="Override output MP4 path (single --lang only)")
     parser.add_argument("--video-url", help="GitHub user-attachments URL when rendering a single --lang")
-    parser.add_argument("--video-url-zh", help="GitHub user-attachments URL for README.md (default zh-CN video)")
-    parser.add_argument("--video-url-en", help="GitHub user-attachments URL for README.en.md (en-US video)")
+    parser.add_argument("--video-url-zh", help="GitHub user-attachments URL for Chinese READMEs (README.md, docs/README.zh-*.md)")
+    parser.add_argument("--video-url-en", help="GitHub user-attachments URL for English & international READMEs (docs/README.*.md)")
     parser.add_argument(
         "--local-readme-links",
         action="store_true",

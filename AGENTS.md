@@ -10,10 +10,10 @@
 
 - **完整工程仓库（开发主目录）**：
   `D:\MyPC\Coding\Projects\Browser\Sine Mods\tabs-tree`
-  存放全部源码、Git 历史、双语 4K 演示渲染管线（`.demo/`）、同步与钩子脚本（`scripts/`）、双语说明文档（默认中文 `README.md`、次选英文 `README.en.md`）以及本 `AGENTS.md`。
+  存放全部源码、Git 历史、双语 4K 演示渲染管线（`.demo/`）、同步与钩子脚本（`scripts/`）、13 语言说明文档与静态资源（默认简体中文 `README.md` + `docs/README.*.md` 12 语言本地化文档、`docs/images/logo.svg`、`docs/donate/`）以及本 `AGENTS.md`。
 - **浏览器运行态安装目录（Sine 实际加载目录）**：
   `C:\Users\yxl\AppData\Roaming\zen\Profiles\MyProfile\chrome\sine-mods\tabs-tree`
-  **仅保留普通用户通过 Sine 输入 GitHub 仓库地址安装时实际落盘并运行所需的精简文件**，绝不放置 `.git/`、`.demo/`、`scripts/`、`AGENTS.md` 或 `README*.md`。
+  **仅保留普通用户通过 Sine 输入 GitHub 仓库地址安装时实际落盘并运行所需的精简文件**，绝不放置 `.git/`、`.demo/`、`docs/`、`scripts/`、`AGENTS.md` 或 `README*.md`。
 
 ### 强制实时同步规程
 1. **每次修改必同步**：只要在 `D:\MyPC\Coding\Projects\Browser\Sine Mods\tabs-tree` 中新增、编辑、重命名或删除了任何运行态文件（`theme.json`、`preferences.json`、`settings.html`、`JS/**`、`styles/**`、`icons/**`），**必须在同一回合立即执行**：
@@ -25,7 +25,7 @@
 2. **人工编辑器实时监听（可选）**：若在外部编辑器持续手动改码，可在终端常驻运行 `python -B scripts/sync_runtime.py --watch`（250ms 轮询自动同步）；仓库已通过 `python -B scripts/install_git_hooks.py` 安装 `pre-commit`、`post-checkout`、`post-merge`、`post-rewrite` 钩子兜底同步。
 3. **与 Sine GitHub 安装包严格同构**：
    - Sine 通过 `https://codeload.github.com/realSilasYang/AI-Tabs-Tree/zip/main`（底层为 GitHub `git archive`）下载安装模组。
-   - 根目录 `.gitattributes` 已将 `/.demo`、`/.gitignore`、`/.gitattributes`、`/AGENTS.md`、`/LICENSE`、`/README.md`、`/README.en.md`、`/scripts` 标记为 `export-ignore`，使线上用户通过 Sine 下载的内容与本地 `scripts/sync_runtime.py` 的运行态白名单完全一致（体积 `< 1 MB`，避免用户下载 120+ MB 的 4K 演示视频）。
+   - 根目录 `.gitattributes` 已将 `/.demo`、`/.gitignore`、`/.gitattributes`、`/AGENTS.md`、`/LICENSE`、`/README.md`、`/docs`、`/scripts` 标记为 `export-ignore`，使线上用户通过 Sine 下载的内容与本地 `scripts/sync_runtime.py` 的运行态白名单完全一致（体积 `< 1 MB`，避免用户下载文档图片与 4K 演示视频）。
    - 新增任何非运行态开发目录/文件时，**必须同步在 `.gitattributes` 添加 `export-ignore`**；新增任何运行态资源目录时，**必须同步更新 `scripts/sync_runtime.py` 中的 `RUNTIME_FILES` / `RUNTIME_DIRS` 及 `.demo/code/render.py` 中的 `stage_standalone_settings()`**。
 4. **环境安全红线**：
    - `scripts/sync_runtime.py` 会按需同步 `sine-mods/mods.json` 中 `tabs-tree` 的元数据并保持 `"no-updates": true`（防止 Sine 自动更新用远端旧提交覆盖本地开发文件），但**严禁修改 `mods.json` 中其他模组的条目**。
@@ -104,8 +104,8 @@
 
 1. **双语同构一键产出**：
    - `python -B .demo/code/render.py` 自动读取 `%APPDATA%\zen\profiles.ini` 定位本地 Zen 配置提取真实顶栏/扩展图标资源，并读取本仓库源码在无头 Zen 中依次渲染：
-     - 中文版（`zh-CN`，默认）：`.demo/output/preview.png`（4K `3840 × 2160`）+ `.demo/output/tabs-tree-demo.mp4`（`3840 × 2160`、`60 fps`、`45.00s`、`48 kHz` 立体声操作音效）→ 绑定默认 `README.md` 及 `theme.json`。
-     - 英文版（`en-US`，第二选择）：`.demo/output/preview.en.png` + `.demo/output/tabs-tree-demo.en.mp4` → 绑定 `README.en.md`。
+     - 中文版（`zh-CN`，默认）：`.demo/output/preview.png`（4K `3840 × 2160`）+ `.demo/output/tabs-tree-demo.mp4`（`3840 × 2160`、`60 fps`、`45.00s`、`48 kHz` 立体声操作音效，`< 10 MB` 以适配 GitHub `user-attachments` 网页内嵌直播）→ 绑定默认 `README.md`、`docs/README.zh-{HK,TW}.md` 及 `theme.json`。
+     - 英文版（`en-US`，国际版）：`.demo/output/preview.en.png` + `.demo/output/tabs-tree-demo.en.mp4`（`< 10 MB`）→ 绑定 `docs/README.en.md` 及其他 9 份国际语言 `docs/README.*.md`。
    - 修改分镜或样式后，**必须先运行 `--proof` 双语关键帧预检**（校验全部 70 项几何、状态与英文版 `localePure` 零中文残留断言，并用图像读取工具肉眼抽检 PNG），通过后再跑全量编码。
 2. **镜头美学与文案规范**：
    - 采用 Apple 系统发布短片式暗黑摄影棚舞台、五次平滑曲线虚拟运镜与首尾呼应横向居中片头片尾（**左侧 `72 × 72` 官方圆角图标，右侧上方名称「标签树 / AI Tabs Tree」、下方左对齐标语**，右侧两行总高与图标等高）。

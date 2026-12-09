@@ -8,10 +8,10 @@
 - `code/`：存放双语渲染管线（`render.py`）、浏览器配置资源提取脚本（`profile_assets.py`）、操作音效合成器（`audio.py`）以及统一场景与分镜代码（`scene.html`、`scene.css`、`scene.js`）。
 - `output/`：存放中英文双语正式产物，严格按语言与项目文档一一对应：
 
-| 语言版本 (`--lang`) | 4K 预览图 (`3840 × 2160`) | 4K 60fps 演示视频 (`45.00s`) | 绑定文档 / 清单 |
+| 语言版本 (`--lang`) | 4K 预览图 (`3840 × 2160`) | 4K 60fps 演示视频 (`45.00s`, `< 10 MB`) | 绑定文档 / 清单 |
 | --- | --- | --- | --- |
-| `zh-CN`（简体中文，默认） | `output/preview.png` | `output/tabs-tree-demo.mp4` | `README.md`、`theme.json` |
-| `en-US`（英文，第二选择） | `output/preview.en.png` | `output/tabs-tree-demo.en.mp4` | `README.en.md` |
+| `zh-CN`（简体中文，默认） | `output/preview.png` | `output/tabs-tree-demo.mp4` | `README.md`、`docs/README.zh-{HK,TW}.md`、`theme.json` |
+| `en-US`（英文及国际语言） | `output/preview.en.png` | `output/tabs-tree-demo.en.mp4` | `docs/README.{en,ja,vi,ko,es,fr,pt,ru,de,it}.md` |
 
 ## 2. 环境准备与标准产出流程
 
@@ -51,21 +51,21 @@ python -B .demo/code/render.py --image-only
 
 ### 第三步：README 视频链接与 GitHub 内嵌播放器同步
 
-`README.md`（默认中文）与 `README.en.md`（次选英文）均通过 `<!-- tabs-tree-demo-video:start --> ... <!-- tabs-tree-demo-video:end -->` 标记块维护各自语言对应的视频入口，**严禁将同一语言视频混用于两份 README**：
+`README.md`（默认简体中文）及 `docs/README.*.md`（共 12 份多语言文档，含 `docs/README.en.md`）均通过 `<!-- tabs-tree-demo-video:start --> ... <!-- tabs-tree-demo-video:end -->` 标记块维护对应语言的视频入口，**严禁将中文视频混用于非中文语言 README**：
 
 1. **本地相对路径链接**（未上传 GitHub 附件或需重置旧附件链接时）：
    ```powershell
    python -B .demo/code/render.py --urls-only --local-readme-links
    ```
-   将 `README.md` 指向 `./.demo/output/tabs-tree-demo.mp4`，将 `README.en.md` 指向 `./.demo/output/tabs-tree-demo.en.mp4`。
-2. **GitHub `user-attachments` 可播放视频内嵌**（发版推送前）：
-   分别在 GitHub Issue / PR 编辑器上传 `output/tabs-tree-demo.mp4` 与 `output/tabs-tree-demo.en.mp4` 获取两条独立的 `https://github.com/user-attachments/assets/...` 直链（无需提交 Issue），随后运行：
+   将 `README.md` 与 `docs/README.zh-{HK,TW}.md` 指向中文 `tabs-tree-demo.mp4`，将 `docs/README.en.md` 及其他 9 份国际语言 README 指向英文 `tabs-tree-demo.en.mp4`。
+2. **GitHub `user-attachments` 网页内直看播放器内嵌**（发版推送前必做）：
+   编码器默认启用轻度时空降噪与 `< 10 MB` 码率控制（4K 60fps 约 `7.86 MB`，满足 GitHub 免费账户 `< 10 MB` MP4 附件上限）。分别在 GitHub Issue / PR 编辑器上传 `output/tabs-tree-demo.mp4` 与 `output/tabs-tree-demo.en.mp4` 获取两条独立的 `https://github.com/user-attachments/assets/...` 直链（**切勿提交 Issue**），随后运行：
    ```powershell
    python -B .demo/code/render.py --urls-only `
      --video-url-zh "https://github.com/user-attachments/assets/<zh-CN-uuid>" `
      --video-url-en "https://github.com/user-attachments/assets/<en-US-uuid>"
    ```
-   后续重新渲染本地 MP4 时，若不传 `--video-url-*` 或 `--local-readme-links`，脚本会自动保留两份 README 中各自独立的 `user-attachments` 直链。
+   该命令会将两条裸 URL 以上下空行包裹写入全部 13 份 README，GitHub 网页端会自动将其渲染为原生 `<video controls>` 内嵌播放器（而非下载跳转链接）。后续重新渲染本地 MP4 时，若不传 `--video-url-*` 或 `--local-readme-links`，脚本会自动保留全部 README 中已生效的 `user-attachments` 直链。
 
 ## 3. 演示设计与维护规范
 
