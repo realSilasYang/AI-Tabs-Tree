@@ -6,8 +6,22 @@
     "use strict";
 
     globalThis.__tabsTreeModFactory = (deps) => {
-        const { C, document, SessionStore } = deps;
-        const { ATTR, STORE_KEY, VIRTUAL_GROUP_ICON, isTabStripSafeIcon } = C;
+        const {
+            C,
+            document,
+            SessionStore,
+            window = globalThis.window,
+            gBrowser = globalThis.gBrowser,
+            Services = globalThis.Services,
+        } = deps;
+        const {
+            ATTR,
+            STORE_KEY,
+            TAB_DEPOSIT_TREE_KEY,
+            TAB_DEPOSIT_SOURCE_GROUP_KEY,
+            VIRTUAL_GROUP_ICON,
+            isTabStripSafeIcon,
+        } = C;
 
     // =========================================================================
     // 【模块 3：持久化与跨窗口同步 (Store)】
@@ -15,6 +29,7 @@
 
     class Store {
         #saved = new WeakMap();
+        #savedTd = new WeakMap();
         #restoredAncestors = new WeakMap();
         #restoredWaiting = new WeakMap();
         #duplicateClones = new WeakMap();
@@ -23,19 +38,25 @@
         #onVirtualRestore;
         #getVirtualMeta;
         #getWaitingTargets;
+        #getAiNamedTitle;
+        #onAiNamedRestore;
 
         constructor(
             onRemoteChange,
             getAncestors = null,
             onVirtualRestore = null,
             getVirtualMeta = null,
-            getWaitingTargets = null
+            getWaitingTargets = null,
+            getAiNamedTitle = null,
+            onAiNamedRestore = null
         ) {
             this.#onRemoteChange = onRemoteChange;
             this.#getAncestors = getAncestors;
             this.#onVirtualRestore = onVirtualRestore;
             this.#getVirtualMeta = getVirtualMeta;
             this.#getWaitingTargets = getWaitingTargets;
+            this.#getAiNamedTitle = getAiNamedTitle;
+            this.#onAiNamedRestore = onAiNamedRestore;
         }
 
         consumeDuplicateClone(tab) {
@@ -80,18 +101,30 @@
         stateOf(tab) {
             const parent = tab.getAttribute(ATTR.parent);
             const collapsed = tab.hasAttribute(ATTR.collapsed);
-            const isParent = tab.hasAttribute(ATTR.hasChildren);
+            const splitGroup = tab.group?.hasAttribute?.("split-view-group") ? tab.group : null;
+            const isParent =
+                tab.hasAttribute(ATTR.hasChildren) ||
+                Boolean(splitGroup?.hasAttribute?.(ATTR.hasChildren));
             const virtual = tab.hasAttribute(ATTR.virtualGroup);
             const inGroup = !!tab.group;
-            const waiting = this.#normalizeIdList(this.#getWaitingTargets?.(tab), parent);
-            if (!parent && !collapsed && !isParent && !virtual && !inGroup && !waiting.length) {
+            const liveWaiting = this.#getWaitingTargets?.(tab);
+            const waiting = this.#normalizeIdList(
+                Array.isArray(liveWaiting) && liveWaiting.length
+                    ? liveWaiting
+                    : this.#restoredWaiting.get(tab),
+                parent
+            );
+            const aiNamedTitle = !virtual ? (this.#getAiNamedTitle?.(tab) || "") : "";
+            if (!parent && !collapsed && !isParent && !virtual && !inGroup && !waiting.length && !aiNamedTitle) {
                 return "";
             }
             const virtualOpener = virtual ? (tab.getAttribute(ATTR.virtualOpener) || null) : null;
+            const virtualSourceKey = virtual ? (tab.getAttribute(ATTR.virtualSourceKey) || null) : null;
+            const virtualGroupColor = virtual ? (tab.getAttribute(ATTR.virtualGroupColor) || null) : null;
             // 仅在存在直接父节点或隶属分屏组时回溯祖先链，避免对大量顶层平铺标签执行无谓查树与 Set 分配
             const ancestors = parent || inGroup ? (this.#getAncestors?.(tab) ?? []) : [];
             const id =
-                tab.id && (parent || collapsed || isParent || virtual || waiting.length > 0)
+                tab.id && (parent || collapsed || isParent || virtual || waiting.length > 0 || Boolean(aiNamedTitle))
                     ? tab.id
                     : null;
             if (
@@ -100,11 +133,15 @@
                 !collapsed &&
                 !virtual &&
                 ancestors.length <= 1 &&
-                !waiting.length
+                !waiting.length &&
+                !aiNamedTitle
             ) {
                 return "";
             }
             const payload = { id, parent: parent || null, collapsed };
+            if (aiNamedTitle) {
+                payload.aiNamedTitle = aiNamedTitle;
+            }
             if (waiting.length) {
                 payload.waiting = waiting;
             }
@@ -131,9 +168,36 @@
                 if (virtualOpener) {
                     payload.virtualOpener = virtualOpener;
                 }
+                if (virtualSourceKey) {
+                    payload.virtualSourceKey = virtualSourceKey;
+                }
+                if (vMeta?.groupName) {
+                    payload.virtualGroupName = vMeta.groupName;
+                }
+                const effectiveGroupColor =
+                    virtualGroupColor || vMeta?.groupColor || vMeta?.renderedFolderColor || "";
+                if (effectiveGroupColor) {
+                    payload.virtualGroupColor = effectiveGroupColor;
+                }
+                if (
+                    vMeta?.customIcon &&
+                    typeof vMeta.customIcon === "string" &&
+                    vMeta.customIcon.length <= 65536
+                ) {
+                    payload.virtualCustomIcon = vMeta.customIcon;
+                    if (
+                        !/^data:image\//i.test(vMeta.customIcon) &&
+                        typeof vMeta.pageIcon === "string" &&
+                        /^data:image\//i.test(vMeta.pageIcon) &&
+                        vMeta.pageIcon.length <= 65536
+                    ) {
+                        payload.virtualCustomPageIcon = vMeta.pageIcon;
+                    }
+                }
                 if (
                     vMeta?.tabIcon &&
-                    isTabStripSafeIcon(vMeta.tabIcon) &&
+                    (isTabStripSafeIcon(vMeta.tabIcon) ||
+                        (vMeta.customIcon && /^data:image\/svg\+xml/i.test(vMeta.tabIcon))) &&
                     vMeta.tabIcon !== VIRTUAL_GROUP_ICON &&
                     vMeta.tabIcon.length <= 65536
                 ) {
@@ -145,6 +209,14 @@
 
         sessionValueOf(tab) {
             return SessionStore.getCustomTabValue(tab, STORE_KEY) || "";
+        }
+
+        rawSessionValueOf(tab) {
+            return (
+                this.sessionValueOf(tab) ||
+                SessionStore.getCustomTabValue(tab, TAB_DEPOSIT_TREE_KEY) ||
+                ""
+            );
         }
 
         hasSaved(tab) {
@@ -185,11 +257,15 @@
                     tab.removeAttribute(ATTR.collapsed);
                     tab.removeAttribute(ATTR.virtualGroup);
                     tab.removeAttribute(ATTR.virtualOpener);
+                    tab.removeAttribute(ATTR.virtualSourceKey);
+                    tab.removeAttribute(ATTR.virtualGroupColor);
                     tab.removeAttribute(ATTR.virtualFallbackIcon);
                     this.#restoredAncestors.delete(tab);
                     this.#restoredWaiting.delete(tab);
                     try {
                         SessionStore.deleteCustomTabValue(tab, STORE_KEY);
+                        SessionStore.deleteCustomTabValue(tab, TAB_DEPOSIT_TREE_KEY);
+                        this.#savedTd.set(tab, "");
                     } catch (_) {}
                     return;
                 }
@@ -227,18 +303,37 @@
                 } else {
                     tab.removeAttribute(ATTR.virtualOpener);
                 }
+                if (state.virtualSourceKey) {
+                    tab.setAttribute(ATTR.virtualSourceKey, state.virtualSourceKey);
+                } else {
+                    tab.removeAttribute(ATTR.virtualSourceKey);
+                }
+                if (state.virtualGroupColor) {
+                    tab.setAttribute(ATTR.virtualGroupColor, state.virtualGroupColor);
+                } else {
+                    tab.removeAttribute(ATTR.virtualGroupColor);
+                }
                 this.#onVirtualRestore?.(tab, state);
             } else {
                 tab.removeAttribute(ATTR.virtualGroup);
                 tab.removeAttribute(ATTR.virtualOpener);
+                tab.removeAttribute(ATTR.virtualSourceKey);
+                tab.removeAttribute(ATTR.virtualGroupColor);
+                if (!isLiveDuplicate && state.aiNamedTitle) {
+                    this.#onAiNamedRestore?.(tab, String(state.aiNamedTitle));
+                }
             }
         }
 
         restore(tab) {
-            const value = this.sessionValueOf(tab);
+            const value = this.rawSessionValueOf(tab);
             this.#applyState(tab, value);
-            this.#saved.set(tab, value);
-            return !!value;
+            const effectiveValue =
+                this.sessionValueOf(tab) ||
+                (value && !this.#duplicateClones.get(tab)?.wasVirtual ? value : "");
+            this.#saved.set(tab, effectiveValue);
+            this.#syncSessionKeys(tab, effectiveValue);
+            return !!effectiveValue;
         }
 
         /** 在 SessionStore.#onTabClose 采集 extData 前补写仍被已关闭子标签引用的 ID 或尚未刷盘的树状态。 */
@@ -247,19 +342,39 @@
             if (!value && keepIdFallback && tab?.id) {
                 value = JSON.stringify({ id: tab.id, parent: null, collapsed: false });
             }
-            if (!value || this.sessionValueOf(tab) === value) {
+            if (!value) {
+                return;
+            }
+            const prevStoreVal = this.sessionValueOf(tab);
+            const prevTdVal = SessionStore.getCustomTabValue(tab, TAB_DEPOSIT_TREE_KEY) || "";
+            if (prevStoreVal === value && prevTdVal === value) {
+                this.#saved.set(tab, value);
+                this.#savedTd.set(tab, value);
                 return;
             }
             this.#saved.set(tab, value);
-            SessionStore.setCustomTabValue(tab, STORE_KEY, value);
+            this.#savedTd.set(tab, value);
+            if (prevStoreVal !== value) {
+                SessionStore.setCustomTabValue(tab, STORE_KEY, value);
+            }
+            if (prevTdVal !== value) {
+                SessionStore.setCustomTabValue(tab, TAB_DEPOSIT_TREE_KEY, value);
+            }
         }
 
         /** 将所有发生变化的状态批量写入 SessionStore，并仅在存在其他启用窗体时执行跨窗镜像同步。 */
         persistAll() {
             let mirrorPresence;
             const hasMirrors = () => (mirrorPresence ??= this.#hasMirrorWindows());
-            for (const tab of gBrowser.tabs) {
-                this.#persist(tab, hasMirrors);
+            const storedTabs = window?.gZenWorkspaces?.allStoredTabs;
+            const allTabs =
+                Array.isArray(storedTabs) && storedTabs.length
+                    ? new Set([...(gBrowser.tabs || []), ...storedTabs])
+                    : gBrowser.tabs || [];
+            for (const tab of allTabs) {
+                if (tab && (typeof gBrowser?.isTab !== "function" || gBrowser.isTab(tab))) {
+                    this.#persist(tab, hasMirrors);
+                }
             }
         }
 
@@ -272,21 +387,68 @@
             return false;
         }
 
+        #syncSessionKeys(tab, value) {
+            if (!tab || tab.closing) {
+                return;
+            }
+            try {
+                if (value) {
+                    if (this.sessionValueOf(tab) !== value) {
+                        SessionStore.setCustomTabValue(tab, STORE_KEY, value);
+                    }
+                    if ((SessionStore.getCustomTabValue(tab, TAB_DEPOSIT_TREE_KEY) || "") !== value) {
+                        SessionStore.setCustomTabValue(tab, TAB_DEPOSIT_TREE_KEY, value);
+                    }
+                    this.#savedTd.set(tab, value);
+                } else {
+                    SessionStore.deleteCustomTabValue(tab, STORE_KEY);
+                    SessionStore.deleteCustomTabValue(tab, TAB_DEPOSIT_TREE_KEY);
+                    SessionStore.deleteCustomTabValue(tab, TAB_DEPOSIT_SOURCE_GROUP_KEY);
+                    this.#savedTd.set(tab, "");
+                }
+            } catch (_) {}
+        }
+
         #persist(tab, hasMirrors = null) {
             const value = this.stateOf(tab);
             const prev = this.#saved.get(tab);
+            const tdSynced = this.#savedTd.has(tab) && this.#savedTd.get(tab) === value;
             if (prev === value) {
+                if (!tdSynced && !tab.closing && value) {
+                    this.#syncSessionKeys(tab, value);
+                }
                 return;
             }
             this.#saved.set(tab, value);
+            if (!value) {
+                this.#restoredAncestors.delete(tab);
+                this.#restoredWaiting.delete(tab);
+            } else {
+                const parent = tab.getAttribute(ATTR.parent);
+                const liveWaiting = this.#normalizeIdList(this.#getWaitingTargets?.(tab), parent);
+                if (liveWaiting.length) {
+                    this.#restoredWaiting.set(tab, liveWaiting);
+                } else {
+                    this.#restoredWaiting.delete(tab);
+                }
+                const nextAncestors = this.#normalizeIdList([
+                    ...liveWaiting,
+                    parent,
+                    ...(parent || tab.group ? (this.#getAncestors?.(tab) ?? []) : []),
+                ]);
+                if (nextAncestors.length) {
+                    this.#restoredAncestors.set(tab, nextAncestors);
+                } else {
+                    this.#restoredAncestors.delete(tab);
+                }
+            }
             if (tab.closing || (!value && !prev)) {
+                if (!value) {
+                    this.#savedTd.set(tab, "");
+                }
                 return;
             }
-            if (value) {
-                SessionStore.setCustomTabValue(tab, STORE_KEY, value);
-            } else {
-                SessionStore.deleteCustomTabValue(tab, STORE_KEY);
-            }
+            this.#syncSessionKeys(tab, value);
             if (tab.id && (!hasMirrors || hasMirrors())) {
                 for (const mirror of this.#mirrorsOf(tab)) {
                     mirror.ownerDocument.defaultView.gTabsTree.receiveState(mirror, value);
@@ -296,18 +458,42 @@
 
         pull(tab) {
             for (const mirror of this.#mirrorsOf(tab)) {
-                this.#applyState(
-                    tab,
-                    mirror.ownerDocument.defaultView.gTabsTree.stateOf(mirror)
-                );
+                const remoteValue = mirror.ownerDocument.defaultView.gTabsTree.stateOf(mirror);
+                if (!remoteValue && this.rawSessionValueOf(tab)) {
+                    return;
+                }
+                this.#applyState(tab, remoteValue);
+                this.#saved.set(tab, remoteValue);
+                this.#syncSessionKeys(tab, remoteValue);
                 return;
             }
         }
 
         receive(tab, value) {
-            if (this.stateOf(tab) !== value) {
+            const changed = this.stateOf(tab) !== value;
+            if (changed) {
                 this.#applyState(tab, value);
+            }
+            this.#saved.set(tab, value);
+            this.#syncSessionKeys(tab, value);
+            if (changed) {
                 this.#onRemoteChange();
+            }
+        }
+
+        clearTabState(tab) {
+            if (!tab) {
+                return;
+            }
+            this.#restoredAncestors.delete(tab);
+            this.#restoredWaiting.delete(tab);
+            this.#duplicateClones.delete(tab);
+            this.#saved.set(tab, "");
+            this.#syncSessionKeys(tab, "");
+            if (tab.id && this.#hasMirrorWindows()) {
+                for (const mirror of this.#mirrorsOf(tab)) {
+                    mirror.ownerDocument.defaultView.gTabsTree.receiveState(mirror, "");
+                }
             }
         }
 
@@ -319,8 +505,8 @@
                 if (win === window || !win.gTabsTree || win.closed) {
                     continue;
                 }
-                const mirror = win.document.getElementById(tab.id);
-                if (mirror && win.gBrowser.isTab(mirror)) {
+                const mirror = win.document?.getElementById?.(tab.id);
+                if (mirror && (typeof win.gBrowser?.isTab !== "function" || win.gBrowser.isTab(mirror))) {
                     yield mirror;
                 }
             }

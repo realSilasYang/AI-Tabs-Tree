@@ -2,68 +2,115 @@
 <html lang="zh-CN" zen-sidebar-expanded="true">
 <meta charset="utf-8">
 <meta name="color-scheme" content="dark">
-<title>Tabs Tree</title>
+<title>标签树</title>
 <link rel="stylesheet" href="scene.css">
 <link rel="stylesheet" href="profile.css">
 <body>
-  <div id="zen-browser-background"></div>
-  <div id="zen-toolbar-background"></div>
-  <div id="zen-main-app-wrapper">
-    <header class="toolbar" aria-hidden="true">
-      <div id="zen-sidebar-top-buttons"></div>
-      <div id="nav-bar">
-        <div id="urlbar">
-          <span id="address"></span>
-          <div id="page-action-buttons"></div>
-        </div>
-      </div>
-      <div class="titlebar-buttonbox">
-        <span class="titlebar-button">&#xe921;</span>
-        <span class="titlebar-button">&#xe923;</span>
-        <span class="titlebar-button">&#xe8bb;</span>
-      </div>
-    </header>
-    <aside id="navigator-toolbox">
-      <div id="tabbrowser-tabs">
-        <div id="zen-essentials"><div class="zen-essentials-container" id="essentials-grid"></div></div>
-        <div id="zen-tabs-wrapper"></div>
-      </div>
-      <footer id="zen-sidebar-foot-buttons"></footer>
-    </aside>
-    <div class="right">
-      <div id="PersonalToolbar"><div id="PlacesToolbarItems"></div></div>
-      <main id="page">
-        <div class="page-placeholder" aria-hidden="true">
-          <div class="placeholder-header">
-            <span class="placeholder-mark"></span><span class="placeholder-line"></span>
-            <div class="placeholder-header-end"><span></span><span></span></div>
-          </div>
-          <div class="placeholder-body">
-            <div class="placeholder-copy">
-              <span class="placeholder-kicker"></span>
-              <span class="placeholder-title"></span>
-              <span class="placeholder-line"></span>
-              <span class="placeholder-line"></span>
-            </div>
-            <div class="placeholder-cards">
-              <div id="placeholder-link" class="placeholder-card">
-                <span class="placeholder-thumbnail"></span>
-                <div><span class="placeholder-line"></span><span class="placeholder-line"></span></div>
-              </div>
-              <div class="placeholder-card">
-                <span class="placeholder-thumbnail"></span>
-                <div><span class="placeholder-line"></span><span class="placeholder-line"></span></div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </main>
-    </div>
+  <div id="studio-backdrop" aria-hidden="true">
+    <div id="studio-glow"></div>
   </div>
-  <aside id="caption" aria-hidden="true">
-    <span id="caption-title"></span><span id="caption-detail"></span>
+
+  <div id="camera-rig">
+    <div id="window-shadow" aria-hidden="true"></div>
+    <div id="window-shell">
+      <div id="zen-browser-background"></div>
+      <div id="zen-toolbar-background"></div>
+      <div id="zen-main-app-wrapper">
+        <header class="toolbar" aria-hidden="true">
+          <div id="zen-sidebar-top-buttons"></div>
+          <div id="nav-bar">
+            <div id="urlbar">
+              <span id="address"></span>
+              <div id="page-action-buttons"></div>
+            </div>
+          </div>
+          <div class="titlebar-buttonbox">
+            <span class="titlebar-button">&#xe921;</span>
+            <span class="titlebar-button">&#xe923;</span>
+            <span class="titlebar-button">&#xe8bb;</span>
+          </div>
+        </header>
+        <aside id="navigator-toolbox">
+          <div id="tabbrowser-tabs">
+            <div id="zen-essentials"><div class="zen-essentials-container" id="essentials-grid"></div></div>
+            <div id="zen-tabs-wrapper"></div>
+          </div>
+          <footer id="zen-sidebar-foot-buttons"></footer>
+        </aside>
+        <div class="right">
+          <div id="PersonalToolbar"><div id="PlacesToolbarItems"></div></div>
+          <main id="page">
+            <div class="page-placeholder" aria-hidden="true">
+              <div class="placeholder-header">
+                <span class="placeholder-mark"></span>
+                <span class="placeholder-line"></span>
+                <div class="placeholder-header-end"><span></span><span></span><span></span></div>
+              </div>
+              <div class="placeholder-body">
+                <div class="placeholder-copy">
+                  <span class="placeholder-kicker"></span>
+                  <span class="placeholder-title"></span>
+                  <span class="placeholder-line"></span>
+                  <span class="placeholder-line"></span>
+                </div>
+                <div class="placeholder-cards">
+                  <div id="placeholder-link" class="placeholder-card is-link-card">
+                    <span class="placeholder-thumbnail"></span>
+                    <div class="placeholder-card-lines">
+                      <span class="placeholder-line"></span>
+                      <span class="placeholder-line"></span>
+                    </div>
+                    <span class="placeholder-link-arrow">↗</span>
+                  </div>
+                  <div class="placeholder-card">
+                    <span class="placeholder-thumbnail"></span>
+                    <div class="placeholder-card-lines">
+                      <span class="placeholder-line"></span>
+                      <span class="placeholder-line"></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <iframe id="settings-frame" class="settings-frame" src="chrome://sine/content/tabs-tree/settings.html#/general" title="标签树 · 设置"></iframe>
+            <div id="page-focus-veil" aria-hidden="true"></div>
+          </main>
+        </div>
+      </div>
+
+      <div id="drag-ghost" aria-hidden="true" hidden>
+        <img id="drag-ghost-icon" alt="">
+        <span id="drag-ghost-label"></span>
+        <span id="drag-ghost-badge"></span>
+      </div>
+      <img id="pointer" src="pointer.png" alt="" aria-hidden="true">
+      <div id="click-ring" aria-hidden="true" hidden></div>
+    </div>
+    <div id="window-rim" aria-hidden="true"></div>
+  </div>
+
+  <!-- Symmetric Opening & Closing Brand Bookend (Left Icon + Right Stacked Brand Name & Tagline) -->
+  <section id="apple-bookend" aria-hidden="true">
+    <div class="bookend-core">
+      <div class="bookend-logo-tile">
+        <svg class="bookend-logo-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#faad14" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12h-8" />
+          <path d="M21 6H8" />
+          <path d="M21 18h-8" />
+          <path d="M3 6v4c0 1.1.9 2 2 2h3" />
+          <path d="M3 10v6c0 1.1.9 2 2 2h3" />
+        </svg>
+      </div>
+      <div class="bookend-title-group">
+        <h1 class="bookend-brand">标签树</h1>
+        <p id="bookend-tagline" class="bookend-tagline">再多网页，也脉络分明。</p>
+      </div>
+    </div>
+  </section>
+
+  <aside id="apple-super" aria-hidden="true" hidden>
+    <div id="super-title"></div>
+    <div id="super-sub"></div>
   </aside>
-  <img id="pointer" src="pointer.png" alt="" aria-hidden="true">
-  <div id="click-ring" aria-hidden="true" hidden></div>
 </body>
 </html>

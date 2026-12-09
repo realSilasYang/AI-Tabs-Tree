@@ -1,32 +1,83 @@
-# 标签页树演示
+# 标签树（AI Tabs Tree）双语演示产出流程与规范
 
-- `assets/` 存放头像和鼠标指针。
-- `code/` 存放渲染脚本、配置资源读取脚本和演示场景。
-- `output/` 存放演示视频和项目预览图。
+本目录基于无头 Zen Browser（Gecko 引擎）与 FFmpeg 自动化产出项目的**中英文双语 4K 预览图与 4K 60fps 演示视频**，确保两套语言产物共享完全一致的 45 秒分镜时序、虚拟镜头轨迹与 48 kHz 立体声拟真操作音效。
 
-在 Windows 上准备 Python 3.10 或以上版本、Zen Browser，以及包含 `libx264` 的 FFmpeg。将 FFmpeg 加入 `PATH`，然后在项目根目录运行以下命令。
+## 1. 目录结构与产物映射规范
+
+- `assets/`：存放浏览器顶栏头像（`profile-avatar.png`）与 Windows 原始鼠标指针（`Normal.cur`，渲染时自动解析图层与点击热点）。
+- `code/`：存放双语渲染管线（`render.py`）、浏览器配置资源提取脚本（`profile_assets.py`）、操作音效合成器（`audio.py`）以及统一场景与分镜代码（`scene.html`、`scene.css`、`scene.js`）。
+- `output/`：存放中英文双语正式产物，严格按语言与项目文档一一对应：
+
+| 语言版本 (`--lang`) | 4K 预览图 (`3840 × 2160`) | 4K 60fps 演示视频 (`45.00s`) | 绑定文档 / 清单 |
+| --- | --- | --- | --- |
+| `zh-CN`（简体中文，默认） | `output/preview.png` | `output/tabs-tree-demo.mp4` | `README.md`、`theme.json` |
+| `en-US`（英文，第二选择） | `output/preview.en.png` | `output/tabs-tree-demo.en.mp4` | `README.en.md` |
+
+## 2. 环境准备与标准产出流程
+
+在 Windows 上准备 Python 3.10+、Zen Browser 以及包含 `libx264` 的 FFmpeg（已加入 `PATH`）：
 
 ```powershell
-python -m pip install lz4 Pillow
-python -B .demo/code/render.py
+python -m pip install lz4 Pillow numpy
 ```
 
-脚本从项目读取标签页树代码，并从项目所属的 Zen 配置目录读取工具栏位置、扩展图标、书签栏目录名、Essentials 图标和部分标签样式。顶栏头像缓存于 `assets/profile-avatar.png`。渲染时从 `assets/Normal.cur` 提取鼠标指针图层及点击热点。
+### 第一步：双语关键帧快速预检（`--proof`）
 
-脚本使用独立的临时配置启动无界面的 Zen，按时间轴渲染示例标签和网页占位画面。默认生成 `output/tabs-tree-demo.mp4`（3840 × 2160、60 fps、47 秒），并从 17.5 秒处的导航面板悬停预览画面生成 `output/preview.png`（1920 × 1080）。项目的中英文 README 展示预览图，并通过 GitHub `user-attachments` 视频直链内嵌可点击播放的视频播放器；若后续更新了 MP4，可将其上传到 GitHub 后使用 `--video-url` 更新 README（不传 `--video-url` 时脚本会保留已有的 `user-attachments` 视频直链）。
-
-只更新项目预览图时，运行以下命令。
+在全量渲染前，先导出中英文关键帧并执行全部自动化几何与文案校验（单行不换行、树引导线对齐、分支指示条可见性、气泡右下角锚定、片头片尾横向居中比例及英文版零中文残留检测）：
 
 ```powershell
+# 同时校验并导出 zh-CN 与 en-US 关键帧（分别输出至子目录 zh-CN/ 与 en-US/）
+python -B .demo/code/render.py --proof "$env:TEMP/tabs-tree-demo-proof"
+
+# 仅快速校验单一语言版本
+python -B .demo/code/render.py --lang en-US --proof "$env:TEMP/tabs-tree-demo-proof-en"
+```
+
+### 第二步：渲染中英文双语 4K 预览图与 45 秒视频
+
+默认不传 `--lang`（等价于 `--lang all`）时，脚本会依次启动隔离的临时配置渲染 **简体中文（`zh-CN`）** 与 **英文（`en-US`）** 两套完整产物：
+
+```powershell
+# 标准全量构建：一次性更新中英文两套 4K 预览图与 4K 60fps 演示视频
+python -B .demo/code/render.py
+
+# 仅构建单个语言版本（例如只重新渲染英文版或中文版）
+python -B .demo/code/render.py --lang en-US
+python -B .demo/code/render.py --lang zh-CN
+
+# 仅更新中英文 4K 预览图（从 12.1 秒处的多层级悬停预览帧提取，不编码视频）
 python -B .demo/code/render.py --image-only
 ```
 
-可用 `--proof` 导出关键帧，以便先检查外观与交互。
+### 第三步：README 视频链接与 GitHub 内嵌播放器同步
 
-```powershell
-python -B .demo/code/render.py --proof "$env:TEMP/tabs-tree-demo-proof"
-```
+`README.md`（默认中文）与 `README.en.md`（次选英文）均通过 `<!-- tabs-tree-demo-video:start --> ... <!-- tabs-tree-demo-video:end -->` 标记块维护各自语言对应的视频入口，**严禁将同一语言视频混用于两份 README**：
 
-如果脚本找不到 Zen，用 `--zen "D:/Program Files/Zen Browser/zen.exe"` 指定可执行文件。也可以用 `--output` 指定视频路径、用 `--mod` 指定另一份项目目录，或用 `--profile` 指定包含所需自定义扩展和样式的配置目录。
+1. **本地相对路径链接**（未上传 GitHub 附件或需重置旧附件链接时）：
+   ```powershell
+   python -B .demo/code/render.py --urls-only --local-readme-links
+   ```
+   将 `README.md` 指向 `./.demo/output/tabs-tree-demo.mp4`，将 `README.en.md` 指向 `./.demo/output/tabs-tree-demo.en.mp4`。
+2. **GitHub `user-attachments` 可播放视频内嵌**（发版推送前）：
+   分别在 GitHub Issue / PR 编辑器上传 `output/tabs-tree-demo.mp4` 与 `output/tabs-tree-demo.en.mp4` 获取两条独立的 `https://github.com/user-attachments/assets/...` 直链（无需提交 Issue），随后运行：
+   ```powershell
+   python -B .demo/code/render.py --urls-only `
+     --video-url-zh "https://github.com/user-attachments/assets/<zh-CN-uuid>" `
+     --video-url-en "https://github.com/user-attachments/assets/<en-US-uuid>"
+   ```
+   后续重新渲染本地 MP4 时，若不传 `--video-url-*` 或 `--local-readme-links`，脚本会自动保留两份 README 中各自独立的 `user-attachments` 直链。
 
-配置资源读取逻辑在 `code/profile_assets.py`，演示布局在 `code/scene.html` 和 `code/scene.css`。修改示例标签、字幕或鼠标动作时，编辑 `code/scene.js` 中的 `sample` 和 `steps`。调整时间轴后，同步检查 `code/render.py` 中的动画采样区间 `WINDOWS`、关键状态 `CHECKS`、总时长 `SECONDS` 和预览帧 `PREVIEW_FRAME`。
+## 3. 演示设计与维护规范
+
+1. **双语完全同构原则**：
+   - 中英文版本必须共用同一套 `CAMERA_WAYPOINTS` 镜头运动、45.00 秒时间轴、`steps` 交互动作与 `audio.py` 拟真操作音效（无背景音乐）。
+   - 所有交互定位必须使用语义化选择器（ID、`data-*` 属性），不得依赖特定语言的界面文本。
+   - 界面多语言文案直接调用项目真实的 `JS/tabs_tree/i18n.js` 与 `settings.html` 本地化能力；示例标签与屏幕说明集中在 `code/scene.js` 的 `DEMO_TEXT` 中维护。
+2. **画面与文案规范**：
+   - **片头与片尾**：首尾呼应，采用左图标（`72 × 72` 圆角方形官方图标）、右上名称（中文 `标签树` / 英文 `AI Tabs Tree`）、右下左对齐标语的横向居中构图。
+   - **时序与单行排版**：每段演示说明必须早于对应演示操作出现；标题与详细小字均启用单行不换行（`white-space: nowrap`），不得提及固定层级上限（如“四级”）以免误导可自定义级数，且右边界不得超出安全区（`<= 1264px`，由 `superSingleLine` 自动校验）。
+   - **真实组件还原**：树引导线须保持列中心严格对齐且无缩放接缝，根分支指示条全程可见，右下角气泡通知（`#tt-toast`）须在帧同步 `1.0x` 布局下锚定于网页内容区真实右下角（`right: 0; bottom: 0`）。
+3. **联动修改检查项**：
+   - 修改示例标签、镜头轨迹（`CAMERA_WAYPOINTS`）、双语文案（`DEMO_TEXT`）或鼠标动作时，编辑 `code/scene.js`，并同步核对 `code/audio.py` 中的 `AUDIO_CUES`。
+   - 调整时间轴或文案标题后，同步更新 `code/render.py` 中的动画采样区间 `WINDOWS`、双语断言表 `CHECKS_BY_LOCALE`、总时长 `SECONDS` 与预览帧 `PREVIEW_FRAME`（默认 `12.1s`），并先执行 `--proof` 双语预检通过后再做全量渲染。
+   - 若脚本未自动定位到 Zen 或本地配置目录，可通过 `--zen "D:/Program Files/Zen Browser/zen.exe"` 指定可执行文件，通过 `--profile`（或环境变量 `TABS_TREE_ZEN_PROFILE`）指定配置目录；默认情况下脚本会自动读取 `%APPDATA%/zen/profiles.ini` 定位当前 Zen 配置目录（如 `C:\Users\yxl\AppData\Roaming\zen\Profiles\MyProfile`），并直接从独立工程目录 `D:\MyPC\Coding\Projects\Browser\Sine Mods\tabs-tree` 读取最新模组源码进行无头渲染。

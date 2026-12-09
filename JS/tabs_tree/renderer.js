@@ -9,8 +9,8 @@
         const { C, window, document, gBrowser } = deps;
         const {
             ATTR, NODE_COMPUTED_ATTRS, INDENT_PX, TREE_COLORS, getFixedTreeColor, isOptEnabled,
-            INCLUDE_PARENT_IN_COUNT, showNestedParentMarkers,
-            setAttr, setDepthVar, tabNeedsAttention, treeGuideElbowPath,
+            INCLUDE_PARENT_IN_COUNT, showNestedParentMarkers, resolveGroupColorHex,
+            setAttr, setDepthVar, tabNeedsAttention, treeGuideElbowPath, isSidebarRtl,
         } = C;
 
     const APPEARANCE_FLAGS = [
@@ -48,7 +48,6 @@
         /** 记录本窗口中曾经被本渲染器设置过派生属性或装饰的节点/标签，避免每次 render() 扫描整棵浏览器 DOM。 */
         #renderedElements = new Set();
         #hasRendered = false;
-        #animToken = 0;
 
         constructor(tree) {
             this.#tree = tree;
@@ -57,7 +56,7 @@
         render(selectedNode, { animate = false } = {}) {
             const documentRoot = document.documentElement;
             for (const [flag, preference, value] of APPEARANCE_FLAGS) {
-                documentRoot.toggleAttribute(flag, isOptEnabled(preference, !value) === value);
+                documentRoot.toggleAttribute(flag, isOptEnabled(preference) === value);
             }
             documentRoot.toggleAttribute("tt-show-nested-parent-markers", showNestedParentMarkers());
             const fixedColor = getFixedTreeColor();
@@ -100,12 +99,17 @@
             }
 
             const descendantCounts = new Map();
+            const realDescendantCounts = new Map();
             const collapsedStatuses = new Map();
             const showStatusDot = isOptEnabled("statusDot", true);
             const includeParent = isOptEnabled(INCLUDE_PARENT_IN_COUNT, true);
             for (const [node, { ancestors, hidden }] of info) {
+                const isVirtualDescendant = node.hasAttribute(ATTR.virtualGroup);
                 for (const a of ancestors) {
                     descendantCounts.set(a, (descendantCounts.get(a) ?? 0) + 1);
+                    if (!isVirtualDescendant) {
+                        realDescendantCounts.set(a, (realDescendantCounts.get(a) ?? 0) + 1);
+                    }
                 }
                 if (hidden && showStatusDot) {
                     this.#collectNodeStatusIntoAncestors(node, ancestors, collapsedStatuses);
@@ -167,6 +171,7 @@
                 }
             }
 
+            const pendingExpanding = [];
             const expanding = [];
             const collapsing = [];
 
@@ -188,26 +193,7 @@
                     if (!hidden) {
                         this.#cancelAnimation(node);
                         node.removeAttribute(ATTR.hidden);
-                        const targetCs = getComputedStyle(node);
-                        const targetRect = node.getBoundingClientRect();
-                        const csHeight = parseFloat(targetCs.height);
-                        const targetHeight =
-                            Number.isFinite(csHeight) && csHeight > 0
-                                ? csHeight
-                                : targetRect.height;
-                        if (targetHeight > 0) {
-                            expanding.push({
-                                node,
-                                prev,
-                                targetHeight,
-                                targetCs: {
-                                    marginTop: targetCs.marginTop,
-                                    marginBottom: targetCs.marginBottom,
-                                    paddingTop: targetCs.paddingTop,
-                                    paddingBottom: targetCs.paddingBottom,
-                                },
-                            });
-                        }
+                        pendingExpanding.push({ node, prev });
                     } else {
                         if (prev.startHeight > 0) {
                             node.setAttribute(ATTR.animating, "collapse");
@@ -229,7 +215,15 @@
                 const lead = tree.leadOf(node);
                 const members = tree.membersOf(node);
                 const root = ancestors[0] ?? node;
-                const color = descendantCounts.has(root) ? TREE_COLORS[this.#treeColors.get(root)] : "";
+                const rootLead = root ? tree.leadOf(root) : null;
+                const rawCustomRootColor = rootLead?.getAttribute?.(ATTR.virtualGroupColor) || "";
+                const customRootColor = rawCustomRootColor
+                    ? resolveGroupColorHex(rawCustomRootColor)
+                    : "";
+                const color =
+                    descendantCounts.has(root) || Boolean(customRootColor) || node.hasAttribute(ATTR.virtualGroup)
+                        ? customRootColor || TREE_COLORS[this.#treeColors.get(root)] || ""
+                        : "";
                 if (lead && lead.style.getPropertyValue("--tt-tree-color") !== color) {
                     if (color) {
                         lead.style.setProperty("--tt-tree-color", color);
@@ -251,23 +245,54 @@
                         this.#removeDecorations(member);
                     }
                 }
+                const realCount = realDescendantCounts.get(node) ?? 0;
+                const isNodeCollapsed = tree.isCollapsed(node);
+                const needsGuides = ancestors.length > 0 || (count > 0 && !isNodeCollapsed);
                 this.#decorate(
                     node,
                     count,
-                    tree.isCollapsed(node),
+                    isNodeCollapsed,
                     ancestors,
-                    [...ancestors.slice(1), node].map(hasLaterSibling),
-                    {
-                        columns: activeColumns(node, ancestors),
-                        stub: pathIndex.has(node) && node !== selectedNode,
-                    },
+                    needsGuides ? [...ancestors.slice(1), node].map(hasLaterSibling) : null,
+                    needsGuides
+                        ? {
+                              columns: activeColumns(node, ancestors),
+                              stub: pathIndex.has(node) && node !== selectedNode,
+                          }
+                        : null,
                     {
                         animateLines,
                         includeParent,
+                        realCount,
                         skipLineAnim: !!prev,
                         childStatus: collapsedStatuses.get(node) ?? null,
                     }
                 );
+            }
+
+            if (pendingExpanding.length) {
+                for (const { node, prev } of pendingExpanding) {
+                    const targetCs = getComputedStyle(node);
+                    const targetRect = node.getBoundingClientRect();
+                    const csHeight = parseFloat(targetCs.height);
+                    const targetHeight =
+                        Number.isFinite(csHeight) && csHeight > 0
+                            ? csHeight
+                            : targetRect.height;
+                    if (targetHeight > 0) {
+                        expanding.push({
+                            node,
+                            prev,
+                            targetHeight,
+                            targetCs: {
+                                marginTop: targetCs.marginTop,
+                                marginBottom: targetCs.marginBottom,
+                                paddingTop: targetCs.paddingTop,
+                                paddingBottom: targetCs.paddingBottom,
+                            },
+                        });
+                    }
+                }
             }
 
             if (expanding.length) {
@@ -288,7 +313,9 @@
             // 仅清理曾由本渲染器渲染/装饰过、但本轮已脱离树区或被移除的元素，避免全文档 querySelectorAll
             for (const el of [...this.#renderedElements]) {
                 if (!el.isConnected) {
+                    this.#cancelAnimation(el);
                     this.#cancelFlashAnimation(el);
+                    this.#cancelGuideAnimations(el.querySelector?.(":scope > .tt-guides"));
                     this.#renderedElements.delete(el);
                     continue;
                 }
@@ -299,10 +326,16 @@
                     if (isClosingEl) {
                         this.#cancelAnimation(el);
                         this.#cancelFlashAnimation(el);
+                        this.#cancelGuideAnimations(el.querySelector?.(":scope > .tt-guides"));
                         continue;
                     }
                     this.#clearComputed(el);
                     this.#removeDecorations(el);
+                    for (const ov of el.querySelectorAll?.(
+                        ".tt-twisty, .tt-status-dot, .tt-child-audio, .tt-count"
+                    ) || []) {
+                        ov.remove();
+                    }
                     this.#renderedElements.delete(el);
                 }
             }
@@ -365,7 +398,7 @@
             this.#renderedElements.clear();
             // 卸载兜底全量清扫：清除可能由入场标记残留的 tt-entering 或外部装饰节点
             for (const el of document.querySelectorAll(
-                "[tt-depth], [tt-has-children], [tt-hidden], [tt-animating], [tt-entering], [tt-twisty], [tt-guides], [tt-child-status], [tt-drop-target], .tt-twisty-hover"
+                "[tt-depth], [tt-has-children], [tt-hidden], [tt-animating], [tt-entering], [tt-twisty], [tt-guides], [tt-child-status], [tt-drop-target], [tt-twisty-hover]"
             )) {
                 this.#clearComputed(el);
                 this.#removeDecorations(el);
@@ -390,7 +423,6 @@
                 node.removeAttribute(ATTR.animating);
                 return;
             }
-            const token = ++this.#animToken;
             node.setAttribute(ATTR.animating, expanding ? "expand" : "collapse");
 
             const duration = expanding ? 200 : 175;
@@ -459,7 +491,7 @@
                 }
             }
 
-            const record = { anim, innerAnims, lineAnims, token, targetHidden: !expanding };
+            const record = { anim, innerAnims, lineAnims, targetHidden: !expanding };
             this.#animations.set(node, record);
 
             const cleanup = () => {
@@ -468,6 +500,9 @@
                 }
                 this.#animations.delete(node);
                 node.removeAttribute(ATTR.animating);
+                try {
+                    gBrowser.tabContainer?._invalidateCachedVisibleTabs?.();
+                } catch (_) {}
                 for (const a of [...innerAnims, ...lineAnims]) {
                     try {
                         a.cancel();
@@ -479,6 +514,23 @@
             };
             anim.onfinish = cleanup;
             anim.oncancel = cleanup;
+        }
+
+        hasActiveAnimations() {
+            return this.#animations.size > 0;
+        }
+
+        whenAnimationsSettled() {
+            if (!this.#animations.size) {
+                return Promise.resolve();
+            }
+            const pending = [];
+            for (const rec of this.#animations.values()) {
+                if (rec?.anim?.finished) {
+                    pending.push(rec.anim.finished.catch(() => {}));
+                }
+            }
+            return pending.length ? Promise.all(pending).then(() => {}) : Promise.resolve();
         }
 
         #cancelAnimation(node, { keepAttr = false } = {}) {
@@ -517,7 +569,7 @@
                 el.removeAttribute(attr);
             }
             el.removeAttribute(ATTR.dropTarget);
-            el.classList?.remove?.("tt-twisty-hover");
+            el.removeAttribute("tt-twisty-hover");
             setDepthVar(el, 0);
             el.style.removeProperty("--tt-twisty-inset");
         }
@@ -685,8 +737,8 @@
         #syncLineSvg(el, kind, width) {
             const svgNS = "http://www.w3.org/2000/svg";
             const tag = kind === "full" ? "line" : "path";
-            let svg = el.firstElementChild ?? el.children?.[0];
-            let shape = svg && (svg.firstElementChild ?? svg.children?.[0]);
+            let svg = el.firstElementChild;
+            let shape = svg?.firstElementChild;
             if (!svg || svg.localName !== "svg" || !shape || shape.localName !== tag) {
                 svg = document.createElementNS(svgNS, "svg");
                 svg.setAttribute("class", "tt-line-svg");
@@ -721,16 +773,23 @@
 
         #lineKeyframes(kind, growing) {
             if (kind === "elbow") {
+                const rtl = isSidebarRtl();
+                const startClip = rtl
+                    ? "inset(0% 0% 100% calc(100% - 2px))"
+                    : "inset(0% calc(100% - 2px) 100% 0%)";
+                const midClip = rtl
+                    ? "inset(0% 0% 0% calc(100% - 2px))"
+                    : "inset(0% calc(100% - 2px) 0% 0%)";
                 return growing
                     ? [
-                          { clipPath: "inset(0% calc(100% - 2px) 100% 0%)", opacity: 0, offset: 0 },
-                          { clipPath: "inset(0% calc(100% - 2px) 0% 0%)", opacity: 0.7, offset: 0.48 },
+                          { clipPath: startClip, opacity: 0, offset: 0 },
+                          { clipPath: midClip, opacity: 0.7, offset: 0.48 },
                           { clipPath: "inset(0% 0% 0% 0%)", opacity: 1, offset: 1 },
                       ]
                     : [
                           { clipPath: "inset(0% 0% 0% 0%)", opacity: 1, offset: 0 },
-                          { clipPath: "inset(0% calc(100% - 2px) 0% 0%)", opacity: 0.16, offset: 0.78 },
-                          { clipPath: "inset(0% calc(100% - 2px) 100% 0%)", opacity: 0, offset: 1 },
+                          { clipPath: midClip, opacity: 0.16, offset: 0.78 },
+                          { clipPath: startClip, opacity: 0, offset: 1 },
                       ];
             }
             return growing
@@ -818,10 +877,13 @@
             let duration = kind === "elbow" ? 250 : kind === "stub" ? 185 : 210;
             if (interruptedStart) {
                 if (kind === "elbow" && enterProgress > 0.45) {
+                    const midClip = isSidebarRtl()
+                        ? "inset(0% 0% 0% calc(100% - 2px))"
+                        : "inset(0% calc(100% - 2px) 0% 0%)";
                     keyframes = [
                         interruptedStart,
                         {
-                            clipPath: "inset(0% calc(100% - 2px) 0% 0%)",
+                            clipPath: midClip,
                             opacity: Math.min(interruptedStart.opacity, 0.16),
                             offset: 0.72,
                         },
@@ -865,7 +927,7 @@
             ancestors,
             continues,
             active,
-            { animateLines = false, includeParent, skipLineAnim = false, childStatus = null }
+            { animateLines = false, includeParent, realCount = count, skipLineAnim = false, childStatus = null }
         ) {
             const tab = this.#tree.leadOf(node);
             if (!tab) return;
@@ -888,8 +950,9 @@
                 this.#ensureTabOverlays(tab);
                 setAttr(tab, ATTR.twisty, collapsed ? "closed" : "open");
                 const badge = tab.querySelector(".tt-count");
-                const total = includeParent ? count + 1 : count;
-                const text = total > 99 ? "99+" : String(total);
+                const isVirtualSelf = node.hasAttribute(ATTR.virtualGroup) || tab.hasAttribute(ATTR.virtualGroup);
+                const total = includeParent && !isVirtualSelf ? realCount + 1 : realCount;
+                const text = total <= 0 ? "" : total > 99 ? "99+" : String(total);
                 if (badge && badge.textContent !== text) {
                     badge.textContent = text;
                 }
@@ -979,7 +1042,7 @@
             }
 
             const css =
-                `left:${-(depth * INDENT_PX + inset)}px;width:${ownCenter + 2}px;` +
+                `inset-inline-start:${-(depth * INDENT_PX + inset)}px;width:${ownCenter + 2}px;` +
                 `top:${-insetTop}px;bottom:${-insetBottom}px`;
 
             const isNewGuides = !guides;
@@ -1053,7 +1116,7 @@
                         el.dataset.key = key;
                         el.setAttribute("kind", kind);
                         el.toggleAttribute("lit", lit);
-                        el.style.left = `${x - 1}px`;
+                        el.style.insetInlineStart = `${x - 1}px`;
                         if (width) {
                             el.style.width = `${width}px`;
                         }
@@ -1099,6 +1162,7 @@
 
         #measure(nodes) {
             const bounds = (el) => window.windowUtils.getBoundsWithoutFlushing(el);
+            const isRtl = isSidebarRtl();
             const iconMetrics = (node, lead) => {
                 const image = lead.querySelector(".tab-icon-image");
                 const rect = image && bounds(image);
@@ -1106,17 +1170,23 @@
                     return null;
                 }
                 const nodeRect = bounds(node);
-                const center = rect.left + rect.width / 2 - nodeRect.left;
+                const iconMidX = rect.left + rect.width / 2;
+                const center = isRtl ? nodeRect.right - iconMidX : iconMidX - nodeRect.left;
                 const stack = lead.querySelector(".tab-icon-stack");
                 const stackRect = stack && bounds(stack);
                 const twistyInset = stackRect?.width
-                    ? Math.round(rect.left + rect.width / 2 - stackRect.left - 8)
+                    ? Math.round(
+                          (isRtl ? stackRect.right - iconMidX : iconMidX - stackRect.left) - 8
+                      )
                     : 0;
                 const bg =
                     lead.querySelector(".tab-background") ?? node.querySelector(".tab-background");
                 const bgRect = bg && bounds(bg);
                 const bgInset = bgRect?.width
-                    ? Math.max(0, Math.round(bgRect.left - nodeRect.left))
+                    ? Math.max(
+                          0,
+                          Math.round(isRtl ? nodeRect.right - bgRect.right : bgRect.left - nodeRect.left)
+                      )
                     : 0;
                 const bgBottomInset = bgRect?.height
                     ? Math.max(0, Math.round(nodeRect.bottom - bgRect.bottom))
@@ -1195,7 +1265,9 @@
                     groupCenter: Math.round(groupInfo.center),
                     groupTwistyInset: groupInfo.twistyInset,
                     groupBgInset: groupInfo.bgInset,
-                    groupInset: Math.round(leadRect.left - groupRect.left),
+                    groupInset: Math.round(
+                        isRtl ? groupRect.right - leadRect.right : leadRect.left - groupRect.left
+                    ),
                     groupInsetTop: Math.round(leadRect.top - groupRect.top),
                     groupInsetBottom: Math.round(groupRect.bottom - leadRect.bottom),
                 });

@@ -1,0 +1,17 @@
+# Enforce LF line endings across all text files in the repository
+* text=auto eol=lf
+*.png binary
+*.cur binary
+*.mp4 binary
+
+# Exclude non-runtime development, documentation, and demo generation assets from
+# GitHub archive downloads (`codeload.github.com/.../zip/main`), so users installing
+# via Sine GitHub URL receive ONLY the lightweight runtime mod files (< 1 MB).
+/.demo export-ignore
+/.gitignore export-ignore
+/.gitattributes export-ignore
+/AGENTS.md export-ignore
+/LICENSE export-ignore
+/README.md export-ignore
+/README.en.md export-ignore
+/scripts export-ignore

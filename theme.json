@@ -1,12 +1,12 @@
 {
   "id": "tabs-tree",
-  "name": "Tabs Tree",
-  "description": "Collapsible tab tree for Zen's vertical sidebar with auto-nesting, navigator panel, guide lines, drag-and-drop, and virtual parent tabs.",
+  "name": "AI Tabs Tree",
+  "description": "Collapsible tab tree for Zen's vertical sidebar with auto-nesting, navigator panel, guide lines, drag-and-drop, AI organization, and virtual branches.",
   "author": "realSilasYang",
   "version": "1.2.0",
-  "homepage": "https://github.com/realSilasYang/Tabs-Tree",
-  "image": "https://raw.githubusercontent.com/realSilasYang/Tabs-Tree/main/.demo/output/preview.png",
-  "readme": "https://raw.githubusercontent.com/realSilasYang/Tabs-Tree/main/README.md",
+  "homepage": "https://github.com/realSilasYang/AI-Tabs-Tree",
+  "image": "https://raw.githubusercontent.com/realSilasYang/AI-Tabs-Tree/main/.demo/output/preview.png",
+  "readme": "https://raw.githubusercontent.com/realSilasYang/AI-Tabs-Tree/main/README.md",
   "fork": [
     "zen"
   ],
@@ -25,8 +25,8 @@
   "ai": "partial",
   "scripts": {
     "JS/Tabs_Tree.uc.js": {
-      "name": "Tabs Tree Controller",
-      "description": "Adds collapsible tab trees, guide lines, drag-and-drop nesting, split-view tree sync, and virtual parent tabs to Zen Browser.",
+      "name": "AI Tabs Tree Controller",
+      "description": "Adds collapsible tab trees, guide lines, drag-and-drop nesting, split-view tree sync, AI organization, and virtual branches to Zen Browser.",
       "include": [
         "chrome://browser/content/browser.xhtml",
         "about:preferences*",
@@ -36,5 +36,5 @@
     }
   },
   "createdAt": "2026-11-29",
-  "updatedAt": "2026-12-01"
+  "updatedAt": "2026-12-09"
 }

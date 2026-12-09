@@ -6,80 +6,456 @@
     "use strict";
 
     globalThis.__tabsTreeModFactory = (deps) => {
-        const { Services } = deps;
+        const { Services } = deps || {};
+
+        const SHORTCUT_PREF_PREFIX = "sine.tabs-tree.";
+        const SHORTCUT_DEFS = Object.freeze([
+            Object.freeze({ prefProp: "shortcutNest", actionId: "nest", titleKey: "nestTitle", defaultSpec: "Alt+Shift+ArrowRight" }),
+            Object.freeze({ prefProp: "shortcutMoveOut", actionId: "moveOut", titleKey: "moveOutTitle", defaultSpec: "Alt+Shift+ArrowLeft" }),
+            Object.freeze({ prefProp: "shortcutParent", actionId: "parent", titleKey: "parentTitle", defaultSpec: "Alt+Shift+ArrowUp" }),
+            Object.freeze({ prefProp: "shortcutToggle", actionId: "toggle", titleKey: "toggleTitle", defaultSpec: "Alt+Shift+ArrowDown" }),
+            Object.freeze({ prefProp: "shortcutTabBack", actionId: "tabBack", titleKey: "tabBackTitle", defaultSpec: "Alt+ArrowUp" }),
+            Object.freeze({ prefProp: "shortcutTabForward", actionId: "tabForward", titleKey: "tabForwardTitle", defaultSpec: "Alt+ArrowDown" }),
+            Object.freeze({ prefProp: "shortcutNavigator", actionId: "navigator", titleKey: "navigatorTitle", defaultSpec: "Alt+A" }),
+        ]);
+        const IS_MAC_OS =
+            Services?.appinfo?.OS === "Darwin" ||
+            (typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || ""));
+        const PURE_MODIFIER_KEYS = new Set([
+            "Control", "Alt", "Shift", "Meta", "OS", "AltGraph",
+            "CapsLock", "NumLock", "ScrollLock", "Fn", "ContextMenu", "Process", "Dead",
+        ]);
+        const CODE_TO_KEY_TOKEN = Object.freeze({
+            ArrowRight: "ArrowRight",
+            ArrowLeft: "ArrowLeft",
+            ArrowUp: "ArrowUp",
+            ArrowDown: "ArrowDown",
+            Tab: "Tab",
+            Enter: "Enter",
+            NumpadEnter: "Enter",
+            Space: "Space",
+            Backspace: "Backspace",
+            Delete: "Delete",
+            Insert: "Insert",
+            Home: "Home",
+            End: "End",
+            PageUp: "PageUp",
+            PageDown: "PageDown",
+            Minus: "Minus",
+            Equal: "Equal",
+            BracketLeft: "BracketLeft",
+            BracketRight: "BracketRight",
+            Backslash: "Backslash",
+            IntlBackslash: "Backslash",
+            Semicolon: "Semicolon",
+            Quote: "Quote",
+            Comma: "Comma",
+            Period: "Period",
+            Slash: "Slash",
+            Backquote: "Backquote",
+            NumpadAdd: "NumpadAdd",
+            NumpadSubtract: "NumpadSubtract",
+            NumpadMultiply: "NumpadMultiply",
+            NumpadDivide: "NumpadDivide",
+            NumpadDecimal: "NumpadDecimal",
+        });
+        const KEY_ALIAS_TO_TOKEN = Object.freeze({
+            arrowright: "ArrowRight", right: "ArrowRight", vk_right: "ArrowRight", "→": "ArrowRight",
+            arrowleft: "ArrowLeft", left: "ArrowLeft", vk_left: "ArrowLeft", "←": "ArrowLeft",
+            arrowup: "ArrowUp", up: "ArrowUp", vk_up: "ArrowUp", "↑": "ArrowUp",
+            arrowdown: "ArrowDown", down: "ArrowDown", vk_down: "ArrowDown", "↓": "ArrowDown",
+            tab: "Tab", vk_tab: "Tab",
+            enter: "Enter", return: "Enter", vk_return: "Enter",
+            space: "Space", spacebar: "Space", " ": "Space", vk_space: "Space",
+            backspace: "Backspace", vk_back: "Backspace",
+            delete: "Delete", del: "Delete", vk_delete: "Delete",
+            insert: "Insert", ins: "Insert", vk_insert: "Insert",
+            home: "Home", vk_home: "Home",
+            end: "End", vk_end: "End",
+            pageup: "PageUp", pgup: "PageUp", vk_page_up: "PageUp",
+            pagedown: "PageDown", pgdn: "PageDown", vk_page_down: "PageDown",
+            minus: "Minus", "-": "Minus",
+            equal: "Equal", "=": "Equal",
+            bracketleft: "BracketLeft", "[": "BracketLeft",
+            bracketright: "BracketRight", "]": "BracketRight",
+            backslash: "Backslash", "\\": "Backslash",
+            semicolon: "Semicolon", ";": "Semicolon",
+            quote: "Quote", "'": "Quote",
+            comma: "Comma", ",": "Comma",
+            period: "Period", ".": "Period",
+            slash: "Slash", "/": "Slash",
+            backquote: "Backquote", "`": "Backquote",
+            numpadadd: "NumpadAdd", "num+": "NumpadAdd", vk_add: "NumpadAdd",
+            numpadsubtract: "NumpadSubtract", "num-": "NumpadSubtract", vk_subtract: "NumpadSubtract",
+            numpadmultiply: "NumpadMultiply", "num*": "NumpadMultiply", vk_multiply: "NumpadMultiply",
+            numpaddivide: "NumpadDivide", "num/": "NumpadDivide", vk_divide: "NumpadDivide",
+            numpaddecimal: "NumpadDecimal", "num.": "NumpadDecimal", vk_decimal: "NumpadDecimal",
+        });
+        const KEY_DISPLAY_LABELS = Object.freeze({
+            ArrowRight: "→",
+            ArrowLeft: "←",
+            ArrowUp: "↑",
+            ArrowDown: "↓",
+            Minus: "-",
+            Equal: "=",
+            BracketLeft: "[",
+            BracketRight: "]",
+            Backslash: "\\",
+            Semicolon: ";",
+            Quote: "'",
+            Comma: ",",
+            Period: ".",
+            Slash: "/",
+            Backquote: "`",
+            NumpadAdd: "Num+",
+            NumpadSubtract: "Num-",
+            NumpadMultiply: "Num*",
+            NumpadDivide: "Num/",
+            NumpadDecimal: "Num.",
+        });
+        const XUL_CHAR_MAP = Object.freeze({
+            Minus: "-",
+            Equal: "=",
+            BracketLeft: "[",
+            BracketRight: "]",
+            Backslash: "\\",
+            Semicolon: ";",
+            Quote: "'",
+            Comma: ",",
+            Period: ".",
+            Slash: "/",
+            Backquote: "`",
+        });
+        const XUL_VK_MAP = Object.freeze({
+            ArrowRight: "VK_RIGHT",
+            ArrowLeft: "VK_LEFT",
+            ArrowUp: "VK_UP",
+            ArrowDown: "VK_DOWN",
+            Tab: "VK_TAB",
+            Enter: "VK_RETURN",
+            Space: "VK_SPACE",
+            Backspace: "VK_BACK",
+            Delete: "VK_DELETE",
+            Insert: "VK_INSERT",
+            Home: "VK_HOME",
+            End: "VK_END",
+            PageUp: "VK_PAGE_UP",
+            PageDown: "VK_PAGE_DOWN",
+            NumpadAdd: "VK_ADD",
+            NumpadSubtract: "VK_SUBTRACT",
+            NumpadMultiply: "VK_MULTIPLY",
+            NumpadDivide: "VK_DIVIDE",
+            NumpadDecimal: "VK_DECIMAL",
+        });
+        const NON_TEXT_MAIN_KEYS = new Set([
+            "ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown",
+            "Tab", "Home", "End", "PageUp", "PageDown", "Insert", "Delete", "Backspace",
+        ]);
+
+        const normalizeKeyToken = (raw) => {
+            if (typeof raw !== "string") {
+                return "";
+            }
+            const trimmed = raw.trim();
+            if (!trimmed) {
+                return "";
+            }
+            if (Object.hasOwn(CODE_TO_KEY_TOKEN, trimmed)) {
+                return CODE_TO_KEY_TOKEN[trimmed];
+            }
+            const keyCodeMatch = /^Key([A-Za-z])$/.exec(trimmed);
+            if (keyCodeMatch) {
+                return keyCodeMatch[1].toUpperCase();
+            }
+            const digitCodeMatch = /^Digit([0-9])$/.exec(trimmed);
+            if (digitCodeMatch) {
+                return digitCodeMatch[1];
+            }
+            const numpadDigitMatch = /^Numpad([0-9])$/.exec(trimmed);
+            if (numpadDigitMatch) {
+                return `Numpad${numpadDigitMatch[1]}`;
+            }
+            const fnMatch = /^(?:VK_)?(F(?:[1-9]|1[0-9]|2[0-4]))$/i.exec(trimmed);
+            if (fnMatch) {
+                return fnMatch[1].toUpperCase();
+            }
+            const lower = trimmed.toLowerCase();
+            if (Object.hasOwn(KEY_ALIAS_TO_TOKEN, lower)) {
+                return KEY_ALIAS_TO_TOKEN[lower];
+            }
+            if (/^[A-Za-z0-9]$/.test(trimmed)) {
+                return trimmed.toUpperCase();
+            }
+            return trimmed.length === 1 && !/\s/.test(trimmed) ? trimmed.toUpperCase() : "";
+        };
+
+        const parseShortcutSpec = (raw, isMac = IS_MAC_OS) => {
+            if (typeof raw !== "string") {
+                return null;
+            }
+            const trimmed = raw.trim();
+            if (!trimmed || /^(?:none|disabled|off)$/i.test(trimmed)) {
+                return null;
+            }
+            const parts = trimmed.split("+");
+            const tokens = [];
+            for (let i = 0; i < parts.length; i++) {
+                const seg = parts[i].trim();
+                if (!seg && i === parts.length - 1 && tokens.length) {
+                    tokens.push("+");
+                } else if (seg) {
+                    tokens.push(seg);
+                }
+            }
+            if (!tokens.length) {
+                return null;
+            }
+            let ctrl = false;
+            let alt = false;
+            let shift = false;
+            let meta = false;
+            let mainKey = "";
+            for (const token of tokens) {
+                const lower = token.toLowerCase();
+                if (lower === "ctrl" || lower === "control") {
+                    ctrl = true;
+                } else if (lower === "alt" || lower === "opt" || lower === "option") {
+                    alt = true;
+                } else if (lower === "shift") {
+                    shift = true;
+                } else if (lower === "meta" || lower === "cmd" || lower === "command" || lower === "win" || lower === "super") {
+                    meta = true;
+                } else if (lower === "accel") {
+                    if (isMac) {
+                        meta = true;
+                    } else {
+                        ctrl = true;
+                    }
+                } else if (!mainKey) {
+                    mainKey = token === "+" ? "Equal" : normalizeKeyToken(token);
+                } else {
+                    return null;
+                }
+            }
+            if (!mainKey) {
+                return null;
+            }
+            const mods = [];
+            if (ctrl) mods.push("Ctrl");
+            if (alt) mods.push("Alt");
+            if (shift) mods.push("Shift");
+            if (meta) mods.push("Meta");
+            return {
+                ctrl,
+                alt,
+                shift,
+                meta,
+                key: mainKey,
+                canonical: [...mods, mainKey].join("+"),
+            };
+        };
+
+        const formatModifiersList = ({ ctrl, alt, shift, meta }, isMac = IS_MAC_OS) => {
+            const mods = [];
+            if (ctrl) mods.push("Ctrl");
+            if (alt) mods.push(isMac ? "Option" : "Alt");
+            if (shift) mods.push("Shift");
+            if (meta) mods.push(isMac ? "Cmd" : "Win");
+            return mods;
+        };
+
+        const formatShortcutSpec = (spec, { spaced = false, isMac = IS_MAC_OS } = {}) => {
+            const parsed = typeof spec === "string" ? parseShortcutSpec(spec, isMac) : spec;
+            if (!parsed) {
+                return "";
+            }
+            const mods = formatModifiersList(parsed, isMac);
+            const keyLabel = KEY_DISPLAY_LABELS[parsed.key] || parsed.key;
+            return [...mods, keyLabel].join(spaced ? " + " : "+");
+        };
+
+        const shortcutFromKeyEvent = (ev, isMac = IS_MAC_OS) => {
+            if (!ev) {
+                return { invalid: "needModifier" };
+            }
+            const ctrl = !!ev.ctrlKey;
+            const alt = !!ev.altKey;
+            const shift = !!ev.shiftKey;
+            const meta = !!ev.metaKey;
+            const hasMod = ctrl || alt || shift || meta;
+            if (PURE_MODIFIER_KEYS.has(ev.key)) {
+                return {
+                    pending: true,
+                    preview: formatModifiersList({ ctrl, alt, shift, meta }, isMac).join(" + "),
+                };
+            }
+            if (!hasMod && ev.key === "Escape") {
+                return { cancel: true };
+            }
+            if (!hasMod && (ev.key === "Backspace" || ev.key === "Delete")) {
+                return { clear: true };
+            }
+            const rawCode = typeof ev.code === "string" ? ev.code : "";
+            const keyToken = normalizeKeyToken(rawCode) || normalizeKeyToken(ev.key || "");
+            if (!keyToken) {
+                return { invalid: "needModifier" };
+            }
+            const isFnKey = /^F(?:[1-9]|1[0-9]|2[0-4])$/.test(keyToken);
+            const validMods =
+                ctrl || alt || meta || isFnKey || (shift && NON_TEXT_MAIN_KEYS.has(keyToken));
+            if (!validMods) {
+                return { invalid: "needModifier" };
+            }
+            const mods = [];
+            if (ctrl) mods.push("Ctrl");
+            if (alt) mods.push("Alt");
+            if (shift) mods.push("Shift");
+            if (meta) mods.push("Meta");
+            const canonical = [...mods, keyToken].join("+");
+            return {
+                ok: true,
+                spec: canonical,
+                display: formatShortcutSpec(canonical, { spaced: true, isMac }),
+            };
+        };
+
+        const shortcutToXulAttrs = (spec) => {
+            const parsed = parseShortcutSpec(spec);
+            if (!parsed) {
+                return null;
+            }
+            const xulMods = [];
+            if (parsed.ctrl) xulMods.push("control");
+            if (parsed.alt) xulMods.push("alt");
+            if (parsed.shift) xulMods.push("shift");
+            if (parsed.meta) xulMods.push("meta");
+            const modifiers = xulMods.join(",");
+            if (Object.hasOwn(XUL_VK_MAP, parsed.key)) {
+                return { modifiers, keycode: XUL_VK_MAP[parsed.key], key: null };
+            }
+            if (/^F(?:[1-9]|1[0-9]|2[0-4])$/.test(parsed.key)) {
+                return { modifiers, keycode: `VK_${parsed.key}`, key: null };
+            }
+            const numMatch = /^Numpad([0-9])$/.exec(parsed.key);
+            if (numMatch) {
+                return { modifiers, keycode: `VK_NUMPAD${numMatch[1]}`, key: null };
+            }
+            if (Object.hasOwn(XUL_CHAR_MAP, parsed.key)) {
+                return { modifiers, keycode: null, key: XUL_CHAR_MAP[parsed.key] };
+            }
+            if (parsed.key.length === 1) {
+                return { modifiers, keycode: null, key: parsed.key.toLowerCase() };
+            }
+            return null;
+        };
+
+        const readShortcutSpec = (prefsSvc, def) => {
+            if (!def?.prefProp) {
+                return "";
+            }
+            const prefKey = `${SHORTCUT_PREF_PREFIX}${def.prefProp}`;
+            try {
+                const hasUser = prefsSvc?.prefs?.prefHasUserValue?.(prefKey);
+                const raw =
+                    typeof prefsSvc?.prefs?.getStringPref === "function"
+                        ? prefsSvc.prefs.getStringPref(prefKey, def.defaultSpec)
+                        : def.defaultSpec;
+                if (hasUser && !String(raw || "").trim()) {
+                    return "";
+                }
+                const parsed = parseShortcutSpec(raw || (hasUser ? "" : def.defaultSpec));
+                return parsed ? parsed.canonical : "";
+            } catch (_) {
+                return def.defaultSpec || "";
+            }
+        };
+
+        const SHORTCUT_UTILS = Object.freeze({
+            PREF_PREFIX: SHORTCUT_PREF_PREFIX,
+            DEFS: SHORTCUT_DEFS,
+            parse: parseShortcutSpec,
+            format: formatShortcutSpec,
+            fromKeyEvent: shortcutFromKeyEvent,
+            toXulAttrs: shortcutToXulAttrs,
+            readPref: readShortcutSpec,
+        });
 
         const MESSAGES = {
             "en-US": {
                 menu: "Tab Tree",
-                collapseTree: "Collapse Tree",
-                expandTree: "Expand Tree",
-                closeTree: "Close Entire Tree",
-                closeChildren: "Close Child Tabs",
-                nest: "Nest Under Tab Above",
-                moveOut: "Move Out of Parent",
+                collapseTree: "Collapse Branch",
+                expandTree: "Expand Branch",
+                closeTree: "Close Branch",
+                closeChildren: "Close Sub-Tabs Only",
+                nest: "Move into Sibling Above",
+                moveOut: "Promote One Level",
                 detach: "Detach from Tree",
                 collapseAll: "Collapse All",
                 expandAll: "Expand All",
                 fromPrefix: "From: ",
-                virtualGroup: "Virtual Tab Group",
+                virtualGroup: "Virtual Branch",
                 sourceTab: "Source Tab",
-                virtualNotice: "Virtual parent tab created automatically by Tab Tree; it closes once all child tabs are closed or moved out",
+                virtualNotice: "Virtual branch created automatically by Tab Tree; it closes once all sub-tabs are closed or moved out",
                 virtualJumpTitle: "Go to source tab",
-                modName: "Tabs Tree",
-                modDesc: "Turn Zen's vertical sidebar into a collapsible tab tree with auto-nesting, guide lines, drag-and-drop nesting, and virtual parent tabs.",
-                settingsClose: "Close",
-                sepTree: "Nesting and groups",
-                sepUi: "Controls and alerts",
-                maxDepthTitle: "Maximum nesting depth",
+                modName: "AI Tabs Tree",
+                modDesc: "Turn Zen's vertical sidebar into a collapsible tab tree with auto-branching, tree guide lines, drag-and-drop nesting, and virtual branches.",
+                sepTree: "Tree structure and virtual branches",
+                maxDepthTitle: "Maximum branch levels",
                 optUnlimited: "Unlimited",
                 levelFmt: "Level {n}",
                 levelDefaultFmt: "Level {n} (Default)",
-                virtualGroupTitle: "Automatically group related tabs",
-                destroyEmptyTitle: "Close empty groups automatically",
-                dblclickTitle: "Double-click to expand or collapse",
-                statusDotTitle: "Show alerts on collapsed trees",
+                virtualGroupTitle: "Automatically create virtual branches",
+                destroyEmptyTitle: "Automatically close empty virtual branches",
+                dblclickTitle: "Double-click to expand or collapse branch",
+                statusDotTitle: "Show status alerts on collapsed branches",
                 settingDescriptions: {
-                    maxDepth: "Limits automatic and manual nesting. The first indent is level one.",
-                    virtualGroup: "In one workspace, opening a second regular tab from the same pinned or Essentials tab groups both.",
-                    virtualDestroyOnEmpty: "Closes the group tab when its last child closes or leaves.",
-                    dblclickToggle: "In the expanded sidebar, double-click the parent title or beside it. Single-click the icon area.",
-                    statusDot: "A collapsed parent flags hidden tabs playing sound, blocked from autoplay, or needing attention.",
-                    navigatorEnabled: "Hover at the far left of the tab bar to switch parent tabs across windows and workspaces.",
-                    showParentMarker: "Shows a short line below the parent icon, even when collapsed.",
-                    parentMarkerScope: "Mark each tree’s root or every tab with children.",
-                    showCollapsedCount: "Shows the branch’s tab count on its collapsed parent in the sidebar.",
-                    includeParentInCount: "Sidebar and navigator badges count the parent too. Turn off to count descendants only.",
-                    showGuideLines: "Links parent and child tabs in the expanded sidebar.",
+                    maxDepth: "Limits automatic and manual branch depth. The first indent is level 1.",
+                    virtualGroup: "In one workspace, opening a second regular tab from the same pinned or Essentials tab places both under a virtual branch.",
+                    virtualDestroyOnEmpty: "Closes the virtual branch when its last sub-tab closes or moves out.",
+                    dblclickToggle: "In the expanded sidebar, double-click a branch title or blank space beside it to toggle. Single-click the icon area.",
+                    statusDot: "A collapsed branch highlights hidden sub-tabs playing sound, blocked from autoplay, or needing attention.",
+                    navigatorEnabled: "Hover at the far left of the tab bar to browse and switch branches in the current workspace.",
+                    navigatorShowAi: "Displays the AI organize button in the navigator top bar.",
+                    navigatorShowCollapse: "Displays the Collapse All button in the navigator top bar.",
+                    navigatorShowExpand: "Displays the Expand All button in the navigator top bar.",
+                    navigatorShowLock: "Displays the Lock panel button in the navigator top bar.",
+                    showParentMarker: "Shows a short line below branch icons, even when collapsed.",
+                    parentMarkerScope: "Mark only root tabs or all branches with sub-tabs.",
+                    showCollapsedCount: "Shows the branch’s tab count on collapsed branches in the sidebar.",
+                    includeParentInCount: "Sidebar and navigator badges count the branch tab too. Turn off to count sub-tabs only.",
+                    showGuideLines: "Connects branches and sub-tabs with guide lines in the expanded sidebar.",
                     treeColor: "Uses different tree colors per workspace where possible, or one color for all.",
-                    tintGuideLines: "Tints sidebar guides by tree. Turn off for gray lines.",
+                    tintGuideLines: "Tints sidebar guide lines by tree. Turn off for gray lines.",
                     tintCollapsedCount: "Tints sidebar and navigator badge backgrounds by tree.",
                 },
                 navigator: {
                     enableTitle: "Enable the tab tree navigator",
-                    window: "Window {n}",
-                    workspace: "Workspace {n}",
-                    empty: "No parent tabs",
+                    showAiTitle: "Show AI organize button",
+                    showCollapseTitle: "Show Collapse All button",
+                    showExpandTitle: "Show Expand All button",
+                    showLockTitle: "Show Lock panel button",
+                    empty: "No tab trees",
                     lock: "Lock panel",
                     unlock: "Unlock panel",
                 },
                 notices: {
-                    maxDepth: "Maximum nesting depth reached ({n})",
-                    selfDescendant: "Cannot nest a tab under itself or its descendants",
-                    pinnedCannotNest: "Pinned or Essential tabs cannot be placed in a tab tree",
-                    crossWorkspace: "Cannot nest tabs across different containers or workspaces",
-                    noSiblingAbove: "No sibling tab above to nest under",
+                    maxDepth: "Maximum of {n} branch levels reached",
+                    selfDescendant: "Cannot move a tab into itself or its sub-tabs",
+                    pinnedCannotNest: "Pinned or Essential tabs cannot join a tab tree",
+                    crossWorkspace: "Cannot move tabs into branches across different containers or workspaces",
+                    noSiblingAbove: "No sibling tab above to move into",
                     alreadyTopLevel: "This tab is already at the top level",
-                    notInTree: "This tab has no parent tab to detach from",
-                    noParentTab: "This tab has no parent tab",
-                    noChildTabs: "This tab has no child tabs",
+                    notInTree: "This tab is not in a tab tree",
+                    noParentTab: "This tab has no upper branch",
+                    noChildTabs: "This tab has no sub-tabs",
                 },
                 appearance: {
                     heading: "Appearance",
-                    showParentMarker: "Show parent tab markers",
-                    parentMarkerScope: "Parent tab marker scope",
-                    parentMarkerOptions: { top: "Top-level parents only", all: "All parent tabs" },
-                    showCollapsedCount: "Show the number of collapsed tabs",
-                    includeParentInCount: "Include the parent tab in the count",
+                    showParentMarker: "Show branch markers",
+                    parentMarkerScope: "Marker scope",
+                    parentMarkerOptions: { top: "Root tabs only", all: "All branches" },
+                    showCollapsedCount: "Show collapsed count badges",
+                    includeParentInCount: "Include branch tab in count",
                     showGuideLines: "Show tree guide lines",
                     treeColor: "Tree colors",
                     tintGuideLines: "Match guide lines to the tree color",
@@ -89,80 +465,90 @@
                     blue: "Blue",
                     green: "Green",
                     purple: "Purple",
+                    red: "Red",
+                    cyan: "Cyan",
+                    pink: "Pink",
+                    orange: "Orange",
+                    indigo: "Indigo",
+                    lime: "Lime",
                     gray: "Gray",
                 },
             },
             "en-GB": {
                 menu: "Tab Tree",
-                collapseTree: "Collapse Tree",
-                expandTree: "Expand Tree",
-                closeTree: "Close Entire Tree",
-                closeChildren: "Close Child Tabs",
-                nest: "Nest Under Tab Above",
-                moveOut: "Move Out of Parent",
+                collapseTree: "Collapse Branch",
+                expandTree: "Expand Branch",
+                closeTree: "Close Branch",
+                closeChildren: "Close Sub-Tabs Only",
+                nest: "Move into Sibling Above",
+                moveOut: "Promote One Level",
                 detach: "Detach from Tree",
                 collapseAll: "Collapse All",
                 expandAll: "Expand All",
                 fromPrefix: "From: ",
-                virtualGroup: "Virtual Tab Group",
+                virtualGroup: "Virtual Branch",
                 sourceTab: "Source Tab",
-                virtualNotice: "Virtual parent tab created automatically by Tab Tree; it closes once all child tabs are closed or moved out",
+                virtualNotice: "Virtual branch created automatically by Tab Tree; it closes once all sub-tabs are closed or moved out",
                 virtualJumpTitle: "Go to source tab",
-                modName: "Tabs Tree",
-                modDesc: "Turn Zen's vertical sidebar into a collapsible tab tree with auto-nesting, guide lines, drag-and-drop nesting, and virtual parent tabs.",
-                settingsClose: "Close",
-                sepTree: "Nesting and groups",
-                sepUi: "Controls and alerts",
-                maxDepthTitle: "Maximum nesting depth",
+                modName: "AI Tabs Tree",
+                modDesc: "Turn Zen's vertical sidebar into a collapsible tab tree with auto-branching, tree guide lines, drag-and-drop nesting, and virtual branches.",
+                sepTree: "Tree structure and virtual branches",
+                maxDepthTitle: "Maximum branch levels",
                 optUnlimited: "Unlimited",
                 levelFmt: "Level {n}",
                 levelDefaultFmt: "Level {n} (Default)",
-                virtualGroupTitle: "Automatically group related tabs",
-                destroyEmptyTitle: "Close empty groups automatically",
-                dblclickTitle: "Double-click to expand or collapse",
-                statusDotTitle: "Show alerts on collapsed trees",
+                virtualGroupTitle: "Automatically create virtual branches",
+                destroyEmptyTitle: "Automatically close empty virtual branches",
+                dblclickTitle: "Double-click to expand or collapse branch",
+                statusDotTitle: "Show status alerts on collapsed branches",
                 settingDescriptions: {
-                    maxDepth: "Limits automatic and manual nesting. The first indent is level one.",
-                    virtualGroup: "In one workspace, opening a second regular tab from the same pinned or Essentials tab groups both.",
-                    virtualDestroyOnEmpty: "Closes the group tab when its last child closes or leaves.",
-                    dblclickToggle: "In the expanded sidebar, double-click the parent title or beside it. Single-click the icon area.",
-                    statusDot: "A collapsed parent flags hidden tabs playing sound, blocked from autoplay, or needing attention.",
-                    navigatorEnabled: "Hover at the far left of the tab bar to switch parent tabs across windows and workspaces.",
-                    showParentMarker: "Shows a short line below the parent icon, even when collapsed.",
-                    parentMarkerScope: "Mark each tree’s root or every tab with children.",
-                    showCollapsedCount: "Shows the branch’s tab count on its collapsed parent in the sidebar.",
-                    includeParentInCount: "Sidebar and navigator badges count the parent too. Turn off to count descendants only.",
-                    showGuideLines: "Links parent and child tabs in the expanded sidebar.",
+                    maxDepth: "Limits automatic and manual branch depth. The first indent is level 1.",
+                    virtualGroup: "In one workspace, opening a second regular tab from the same pinned or Essentials tab places both under a virtual branch.",
+                    virtualDestroyOnEmpty: "Closes the virtual branch when its last sub-tab closes or moves out.",
+                    dblclickToggle: "In the expanded sidebar, double-click a branch title or blank space beside it to toggle. Single-click the icon area.",
+                    statusDot: "A collapsed branch highlights hidden sub-tabs playing sound, blocked from autoplay, or needing attention.",
+                    navigatorEnabled: "Hover at the far left of the tab bar to browse and switch branches in the current workspace.",
+                    navigatorShowAi: "Displays the AI organise button in the navigator top bar.",
+                    navigatorShowCollapse: "Displays the Collapse All button in the navigator top bar.",
+                    navigatorShowExpand: "Displays the Expand All button in the navigator top bar.",
+                    navigatorShowLock: "Displays the Lock panel button in the navigator top bar.",
+                    showParentMarker: "Shows a short line below branch icons, even when collapsed.",
+                    parentMarkerScope: "Mark only root tabs or all branches with sub-tabs.",
+                    showCollapsedCount: "Shows the branch’s tab count on collapsed branches in the sidebar.",
+                    includeParentInCount: "Sidebar and navigator badges count the branch tab too. Turn off to count sub-tabs only.",
+                    showGuideLines: "Connects branches and sub-tabs with guide lines in the expanded sidebar.",
                     treeColor: "Uses different tree colours per workspace where possible, or one colour for all.",
-                    tintGuideLines: "Tints sidebar guides by tree. Turn off for grey lines.",
+                    tintGuideLines: "Tints sidebar guide lines by tree. Turn off for grey lines.",
                     tintCollapsedCount: "Tints sidebar and navigator badge backgrounds by tree.",
                 },
                 navigator: {
                     enableTitle: "Enable the tab tree navigator",
-                    window: "Window {n}",
-                    workspace: "Workspace {n}",
-                    empty: "No parent tabs",
+                    showAiTitle: "Show AI organise button",
+                    showCollapseTitle: "Show Collapse All button",
+                    showExpandTitle: "Show Expand All button",
+                    showLockTitle: "Show Lock panel button",
+                    empty: "No tab trees",
                     lock: "Lock panel",
                     unlock: "Unlock panel",
                 },
                 notices: {
-                    maxDepth: "Maximum nesting depth reached ({n})",
-                    selfDescendant: "Cannot nest a tab under itself or its descendants",
-                    pinnedCannotNest: "Pinned or Essential tabs cannot be placed in a tab tree",
-                    crossWorkspace: "Cannot nest tabs across different containers or workspaces",
-                    noSiblingAbove: "No sibling tab above to nest under",
+                    maxDepth: "Maximum of {n} branch levels reached",
+                    selfDescendant: "Cannot move a tab into itself or its sub-tabs",
+                    pinnedCannotNest: "Pinned or Essential tabs cannot join a tab tree",
+                    crossWorkspace: "Cannot move tabs into branches across different containers or workspaces",
+                    noSiblingAbove: "No sibling tab above to move into",
                     alreadyTopLevel: "This tab is already at the top level",
-                    notInTree: "This tab has no parent tab to detach from",
-                    noParentTab: "This tab has no parent tab",
-                    noChildTabs: "This tab has no child tabs",
+                    notInTree: "This tab is not in a tab tree",
+                    noParentTab: "This tab has no upper branch",
+                    noChildTabs: "This tab has no sub-tabs",
                 },
                 appearance: {
                     heading: "Appearance",
-                    showParentMarker: "Show parent tab markers",
-                    parentMarkerScope: "Parent tab marker scope",
-                    parentMarkerOptions: { top: "Top-level parents only", all: "All parent tabs" },
-                    showCollapsedCount: "Show the number of collapsed tabs",
-                    includeParentInCount: "Include the parent tab in the count",
+                    showParentMarker: "Show branch markers",
+                    parentMarkerScope: "Marker scope",
+                    parentMarkerOptions: { top: "Root tabs only", all: "All branches" },
+                    showCollapsedCount: "Show collapsed count badges",
+                    includeParentInCount: "Include branch tab in count",
                     showGuideLines: "Show tree guide lines",
                     treeColor: "Tree colours",
                     tintGuideLines: "Match guide lines to the tree colour",
@@ -172,81 +558,91 @@
                     blue: "Blue",
                     green: "Green",
                     purple: "Purple",
+                    red: "Red",
+                    cyan: "Cyan",
+                    pink: "Pink",
+                    orange: "Orange",
+                    indigo: "Indigo",
+                    lime: "Lime",
                     gray: "Grey",
                 },
             },
             "zh-CN": {
                 menu: "标签树",
-                collapseTree: "折叠此标签树",
-                expandTree: "展开此标签树",
-                closeTree: "关闭整个标签树",
-                closeChildren: "关闭所有子标签页",
-                nest: "嵌套到上方同级标签下",
-                moveOut: "移出当前父标签",
-                detach: "从标签树中分离",
+                collapseTree: "折叠此分支",
+                expandTree: "展开此分支",
+                closeTree: "关闭此分支",
+                closeChildren: "仅关闭下级标签",
+                nest: "移入上方同级",
+                moveOut: "提升一级",
+                detach: "脱离标签树",
                 collapseAll: "全部折叠",
                 expandAll: "全部展开",
                 fromPrefix: "来自：",
-                virtualGroup: "虚拟标签组",
-                sourceTab: "来源标签页",
-                virtualNotice: "此页面为标签树自动生成的虚拟分组父标签；子标签页全部关闭或移出后将自动销毁",
-                virtualJumpTitle: "点击跳转到来源标签页",
-                modName: "标签页树",
-                modDesc: "在 Zen 垂直标签栏中使用树状标签页：自动嵌套、折叠展开、层级引导线、拖拽挂载、分屏适配与虚拟分组",
-                settingsClose: "关闭",
-                sepTree: "层级与分组",
-                sepUi: "操作与提示",
-                maxDepthTitle: "最大嵌套层数",
+                virtualGroup: "虚拟分支",
+                sourceTab: "来源标签",
+                virtualNotice: "此页面为标签树自动生成的虚拟分支；下级标签全部关闭或移出后将自动销毁",
+                virtualJumpTitle: "点击跳转到来源标签",
+                modName: "标签树",
+                modDesc: "在 Zen 垂直标签栏中构建标签树：自动归树、分支折叠、树引导线、拖拽归入、分屏适配与虚拟分支",
+                sepTree: "树结构与虚拟分支",
+                maxDepthTitle: "最大分支数",
                 optUnlimited: "不限",
-                levelFmt: "{n} 层",
-                levelDefaultFmt: "{n} 层（默认）",
-                virtualGroupTitle: "自动创建分组",
-                destroyEmptyTitle: "自动关闭空分组",
-                dblclickTitle: "双击展开或折叠",
-                statusDotTitle: "显示子标签页状态",
+                levelFmt: "{n} 级",
+                levelDefaultFmt: "{n} 级（默认）",
+                virtualGroupTitle: "自动建立虚拟分支",
+                destroyEmptyTitle: "自动关闭空虚拟分支",
+                dblclickTitle: "双击展开或折叠分支",
+                statusDotTitle: "折叠时提示分支内状态",
                 settingDescriptions: {
-                    maxDepth: "限制自动或手动嵌套的深度，从首次缩进算起。",
-                    virtualGroup: "在同一工作区，从同一常驻（Essentials）或固定标签页打开第二个普通标签页时自动分组。",
-                    virtualDestroyOnEmpty: "最后一个子标签页关闭或移出时，关闭分组页。",
-                    dblclickToggle: "侧栏展开时，左键双击父标签页标题或旁边空白处。图标区单击即可。",
-                    statusDot: "折叠后，隐藏子页播放声音、自动播放受阻或被标记为需要关注时，父标签页会提示。",
-                    navigatorEnabled: "悬停标签栏最左侧，可切换各窗口和工作区的父标签页。",
-                    showParentMarker: "父标签页图标下显示短横线，折叠时也可见。",
-                    parentMarkerScope: "可只标记每棵树的起点，或标记各层父标签页。",
-                    showCollapsedCount: "折叠时在侧栏标出子树标签页数。",
-                    includeParentInCount: "侧栏和导航面板的角标也计入父页，关闭时只数各层子页。",
-                    showGuideLines: "侧栏展开时，用线连接父子标签页。",
-                    treeColor: "同一工作区的树尽量用不同颜色，也可统一配色。",
-                    tintGuideLines: "侧栏引导线随树配色，关闭时用灰色。",
-                    tintCollapsedCount: "侧栏和导航面板的角标底色随树配色。",
+                    maxDepth: "限制自动或手动建立分支的最大级数，首次缩进为第 1 级。",
+                    virtualGroup: "同一工作区内，从同一常驻（Essentials）或固定标签打开第二个普通标签时，自动为其建立虚拟分支。",
+                    virtualDestroyOnEmpty: "分支下最后一个下级标签关闭或移出时，自动关闭该虚拟分支。",
+                    dblclickToggle: "侧栏展开时，双击分支标签标题或空白处即可切换折叠状态；图标区单击即可。",
+                    statusDot: "分支折叠后，若隐藏的下级标签正在播放声音、自动播放受阻或需要关注，会在分支上显示提示点。",
+                    navigatorEnabled: "悬停标签栏最左侧，快速浏览和切换当前工作区的各分支。",
+                    navigatorShowAi: "在导航面板顶栏显示 AI 智能整理按钮。",
+                    navigatorShowCollapse: "在导航面板顶栏显示全部折叠按钮。",
+                    navigatorShowExpand: "在导航面板顶栏显示全部展开按钮。",
+                    navigatorShowLock: "在导航面板顶栏显示锁定面板按钮。",
+                    showParentMarker: "在拥有下级标签的分支图标下方显示短横线，折叠时依然可见。",
+                    parentMarkerScope: "可仅标记每棵树的根标签，或标记所有拥有下级标签的分支。",
+                    showCollapsedCount: "分支折叠时在侧栏显示该分支包含的标签数量。",
+                    includeParentInCount: "侧栏与导航面板的数量角标同时计入分支自身；关闭后仅统计下级标签。",
+                    showGuideLines: "侧栏展开时，用树引导线连接上级分支与下级标签。",
+                    treeColor: "同一工作区的标签树尽量使用不同颜色区分，也可统一配色。",
+                    tintGuideLines: "侧栏树引导线跟随标签树配色，关闭时显示为灰色。",
+                    tintCollapsedCount: "侧栏和导航面板的数量角标底色跟随标签树配色。",
                 },
                 navigator: {
                     enableTitle: "启用标签树导航面板",
-                    window: "窗口 {n}",
-                    workspace: "工作区 {n}",
-                    empty: "暂无父标签页",
+                    showAiTitle: "显示 AI 智能整理按钮",
+                    showCollapseTitle: "显示全部折叠按钮",
+                    showExpandTitle: "显示全部展开按钮",
+                    showLockTitle: "显示锁定面板按钮",
+                    empty: "暂无标签树",
                     lock: "锁定面板",
                     unlock: "解锁面板",
                 },
                 notices: {
-                    maxDepth: "已达到最大嵌套层数（{n} 层）",
-                    selfDescendant: "不能将标签页嵌套到自身或其子标签页下",
-                    pinnedCannotNest: "固定或常驻标签页不能加入标签树",
-                    crossWorkspace: "无法跨容器或跨工作区嵌套标签页",
-                    noSiblingAbove: "上方没有可嵌套的同级标签页",
-                    alreadyTopLevel: "当前标签页已在最外层",
-                    notInTree: "当前标签页没有所属的父标签页",
-                    noParentTab: "当前标签页没有父标签页",
-                    noChildTabs: "当前标签页没有子标签页",
+                    maxDepth: "已达最大 {n} 级分支",
+                    selfDescendant: "不能将标签移入自身或自身下级标签中",
+                    pinnedCannotNest: "固定或常驻标签不能加入标签树",
+                    crossWorkspace: "无法跨容器或跨工作区移入分支",
+                    noSiblingAbove: "上方没有可移入的同级标签",
+                    alreadyTopLevel: "当前标签已在顶层",
+                    notInTree: "当前标签不在标签树中",
+                    noParentTab: "当前标签没有上级分支",
+                    noChildTabs: "当前标签没有下级标签",
                 },
                 appearance: {
                     heading: "外观",
-                    showParentMarker: "显示父标签页指示条",
+                    showParentMarker: "显示分支指示条",
                     parentMarkerScope: "指示条显示范围",
-                    parentMarkerOptions: { top: "仅最外层", all: "所有层级" },
+                    parentMarkerOptions: { top: "仅根标签", all: "所有分支" },
                     showCollapsedCount: "折叠时显示数量角标",
-                    includeParentInCount: "数量角标计入父标签页",
-                    showGuideLines: "显示层级引导线",
+                    includeParentInCount: "数量角标计入分支标签",
+                    showGuideLines: "显示树引导线",
                     treeColor: "标签树配色",
                     tintGuideLines: "引导线跟随标签树配色",
                     tintCollapsedCount: "数量角标跟随标签树配色",
@@ -255,81 +651,91 @@
                     blue: "蓝色",
                     green: "绿色",
                     purple: "紫色",
+                    red: "红色",
+                    cyan: "青色",
+                    pink: "粉色",
+                    orange: "橙色",
+                    indigo: "靛蓝",
+                    lime: "青柠",
                     gray: "灰色",
                 },
             },
             "zh-TW": {
                 menu: "分頁樹",
-                collapseTree: "摺疊此分頁樹",
-                expandTree: "展開此分頁樹",
-                closeTree: "關閉整個分頁樹",
-                closeChildren: "關閉所有子分頁",
-                nest: "設為上方同層分頁的子分頁",
-                moveOut: "移出目前父分頁",
-                detach: "從分頁樹中分離",
+                collapseTree: "摺疊此分支",
+                expandTree: "展開此分支",
+                closeTree: "關閉此分支",
+                closeChildren: "僅關閉下級分頁",
+                nest: "移入上方同級",
+                moveOut: "提升一級",
+                detach: "脫離分頁樹",
                 collapseAll: "全部摺疊",
                 expandAll: "全部展開",
                 fromPrefix: "來自：",
-                virtualGroup: "虛擬分頁群組",
+                virtualGroup: "虛擬分支",
                 sourceTab: "來源分頁",
-                virtualNotice: "此頁面為分頁樹自動產生的虛擬群組父分頁；子分頁全部關閉或移出後將自動關閉",
+                virtualNotice: "此頁面為分頁樹自動產生的虛擬分支；下級分頁全部關閉或移出後將自動關閉",
                 virtualJumpTitle: "點擊前往來源分頁",
                 modName: "分頁樹",
-                modDesc: "在 Zen 垂直分頁列提供樹狀分頁管理：支援自動巢狀、摺疊展開、階層引導線、拖曳歸類與虛擬群組",
-                settingsClose: "關閉",
-                sepTree: "層級與群組",
-                sepUi: "操作與提示",
-                maxDepthTitle: "最多巢狀層數",
+                modDesc: "在 Zen 垂直分頁列中建構分頁樹：支援自動歸樹、分支摺疊、樹引導線、拖曳歸入與虛擬分支",
+                sepTree: "樹結構與虛擬分支",
+                maxDepthTitle: "最大分支數",
                 optUnlimited: "不限",
-                levelFmt: "{n} 層",
-                levelDefaultFmt: "{n} 層（預設）",
-                virtualGroupTitle: "自動建立群組",
-                destroyEmptyTitle: "自動關閉空群組",
-                dblclickTitle: "按兩下展開或摺疊",
-                statusDotTitle: "顯示摺疊分支的提示",
+                levelFmt: "{n} 級",
+                levelDefaultFmt: "{n} 級（預設）",
+                virtualGroupTitle: "自動建立虛擬分支",
+                destroyEmptyTitle: "自動關閉空虛擬分支",
+                dblclickTitle: "按兩下展開或摺疊分支",
+                statusDotTitle: "摺疊時提示分支內狀態",
                 settingDescriptions: {
-                    maxDepth: "限制自動或手動巢狀排列的深度，從首次縮排算起。",
-                    virtualGroup: "同一工作區內，從同一常駐（Essentials）或釘選分頁開啟第二個一般分頁時，自動將兩頁分組。",
-                    virtualDestroyOnEmpty: "最後一個子分頁關閉或移出時，關閉群組分頁。",
-                    dblclickToggle: "側邊欄展開時，按兩下上層分頁標題或旁邊空白處。圖示區按一下即可。",
-                    statusDot: "收合後，隱藏的子分頁播放聲音、自動播放受阻或需要留意時，上層分頁會提示。",
-                    navigatorEnabled: "滑鼠移至分頁列最左側，開啟面板切換各視窗與工作區的上層分頁。",
-                    showParentMarker: "在上層分頁圖示下顯示短橫線，收合時也顯示。",
-                    parentMarkerScope: "可只標示每棵樹的起點，或標示各層上層分頁。",
-                    showCollapsedCount: "在側邊欄收合的上層分頁上標示分支分頁數。",
-                    includeParentInCount: "側邊欄和導覽面板可算入上層分頁，關閉時只算各層子分頁。",
-                    showGuideLines: "側邊欄展開時，用線條連接上下層分頁。",
+                    maxDepth: "限制自動或手動建立分支的最大級數，首次縮排為第 1 級。",
+                    virtualGroup: "同一工作區內，從同一常駐（Essentials）或釘選分頁開啟第二個一般分頁時，自動建立虛擬分支。",
+                    virtualDestroyOnEmpty: "最後一個下級分頁關閉或移出時，自動關閉該虛擬分支。",
+                    dblclickToggle: "側邊欄展開時，按兩下分支標題或旁邊空白處即可切換摺疊狀態；圖示區按一下即可。",
+                    statusDot: "分支收合後，隱藏的下級分頁播放聲音、自動播放受阻或需要留意時，會在分支上提示。",
+                    navigatorEnabled: "滑鼠移至分頁列最左側，快速瀏覽和切換目前工作區的各分支。",
+                    navigatorShowAi: "在導覽面板頂列顯示 AI 智慧整理按鈕。",
+                    navigatorShowCollapse: "在導覽面板頂列顯示全部摺疊按鈕。",
+                    navigatorShowExpand: "在導覽面板頂列顯示全部展開按鈕。",
+                    navigatorShowLock: "在導覽面板頂列顯示鎖定面板按鈕。",
+                    showParentMarker: "在擁有下級分頁的分支圖示下顯示短橫線，收合時也顯示。",
+                    parentMarkerScope: "可僅標示每棵樹的根分頁，或標示所有擁有下級分頁的分支。",
+                    showCollapsedCount: "分支收合時在側邊欄標示該分支包含的分頁數。",
+                    includeParentInCount: "側邊欄和導覽面板的數量標記同時算入分支自身；關閉時僅算下級分頁。",
+                    showGuideLines: "側邊欄展開時，用樹引導線連接上級分支與下級分頁。",
                     treeColor: "同一工作區的分頁樹盡量用不同色彩，也可統一配色。",
                     tintGuideLines: "側邊欄引導線隨分頁樹配色，關閉時用灰色。",
                     tintCollapsedCount: "側邊欄與導覽面板的數量標記背景隨分頁樹配色。",
                 },
                 navigator: {
                     enableTitle: "啟用分頁樹導覽面板",
-                    window: "視窗 {n}",
-                    workspace: "工作區 {n}",
-                    empty: "目前沒有上層分頁",
+                    showAiTitle: "顯示 AI 智慧整理按鈕",
+                    showCollapseTitle: "顯示全部摺疊按鈕",
+                    showExpandTitle: "顯示全部展開按鈕",
+                    showLockTitle: "顯示鎖定面板按鈕",
+                    empty: "目前沒有分頁樹",
                     lock: "鎖定面板",
                     unlock: "解除面板鎖定",
                 },
                 notices: {
-                    maxDepth: "已達到最多巢狀層數（{n} 層）",
-                    selfDescendant: "無法將分頁巢狀放置到自身或其子分頁下",
+                    maxDepth: "已達最大 {n} 級分支",
+                    selfDescendant: "無法將分頁移入自身或自身下級分頁中",
                     pinnedCannotNest: "釘選或常駐分頁無法加入分頁樹",
-                    crossWorkspace: "無法跨容器或跨工作區巢狀排列分頁",
-                    noSiblingAbove: "上方沒有可巢狀掛載的同層分頁",
-                    alreadyTopLevel: "目前分頁已在最外層",
-                    notInTree: "目前分頁沒有所屬的父分頁",
-                    noParentTab: "目前分頁沒有父分頁",
-                    noChildTabs: "目前分頁沒有子分頁",
+                    crossWorkspace: "無法跨容器或跨工作區移入分支",
+                    noSiblingAbove: "上方沒有可移入的同級分頁",
+                    alreadyTopLevel: "目前分頁已在頂層",
+                    notInTree: "目前分頁不在分頁樹中",
+                    noParentTab: "目前分頁沒有上級分支",
+                    noChildTabs: "目前分頁沒有下級分頁",
                 },
                 appearance: {
                     heading: "外觀",
-                    showParentMarker: "顯示上層分頁的標記",
+                    showParentMarker: "顯示分支指示條",
                     parentMarkerScope: "指示條顯示範圍",
-                    parentMarkerOptions: { top: "僅最外層", all: "所有層級" },
+                    parentMarkerOptions: { top: "僅根分頁", all: "所有分支" },
                     showCollapsedCount: "摺疊時顯示數量標記",
-                    includeParentInCount: "數量標記計入父分頁",
-                    showGuideLines: "顯示階層引導線",
+                    includeParentInCount: "數量標記計入分支分頁",
+                    showGuideLines: "顯示樹引導線",
                     treeColor: "分頁樹配色",
                     tintGuideLines: "引導線跟隨分頁樹配色",
                     tintCollapsedCount: "數量標記跟隨分頁樹配色",
@@ -338,6 +744,12 @@
                     blue: "藍色",
                     green: "綠色",
                     purple: "紫色",
+                    red: "紅色",
+                    cyan: "青色",
+                    pink: "粉色",
+                    orange: "橙色",
+                    indigo: "靛藍",
+                    lime: "青檸",
                     gray: "灰色",
                 },
             },
@@ -357,11 +769,9 @@
                 sourceTab: "元のタブ",
                 virtualNotice: "タブツリーによって自動生成された仮想親タブです。子タブがすべて閉じられるか移動されると自動で閉じます",
                 virtualJumpTitle: "元のタブへ移動",
-                modName: "タブツリー (Tabs Tree)",
+                modName: "タブツリー",
                 modDesc: "Zen の垂直タブバーにツリー管理を追加：自動ネスト、折りたたみ、ガイドライン、ドラッグ階層移動、仮想グループに対応",
-                settingsClose: "閉じる",
                 sepTree: "階層とグループ",
-                sepUi: "操作と通知",
                 maxDepthTitle: "タブの階層の上限",
                 optUnlimited: "無制限",
                 levelFmt: "{n} 階層",
@@ -376,7 +786,11 @@
                     virtualDestroyOnEmpty: "最後の子タブを閉じるか移動すると、グループ用タブも閉じます。",
                     dblclickToggle: "広げたサイドバーで親タブのタイトルやその横をダブルクリックします。アイコン周辺は1回クリックします。",
                     statusDot: "折りたたみ中、隠れた子タブの音声再生、自動再生のブロック、注意が必要な状態を通知します。",
-                    navigatorEnabled: "タブバーの左端にポインターを移すと、別のウィンドウやワークスペースの親タブに切り替えられます。",
+                    navigatorEnabled: "タブバーの左端にポインターを移すと、現在のワークスペース内のブランチを素早く閲覧・切り替えられます。",
+                    navigatorShowAi: "ナビゲーションパネル上部に AI 整理ボタンを表示します。",
+                    navigatorShowCollapse: "ナビゲーションパネル上部に「すべて折りたたむ」ボタンを表示します。",
+                    navigatorShowExpand: "ナビゲーションパネル上部に「すべて展開」ボタンを表示します。",
+                    navigatorShowLock: "ナビゲーションパネル上部に「パネルを固定」ボタンを表示します。",
                     showParentMarker: "折りたたみ中も親タブのアイコン下に短い線を表示します。",
                     parentMarkerScope: "各ツリーの先頭か、子タブを持つすべてのタブに付けます。",
                     showCollapsedCount: "折りたたんだ親タブに、その枝のタブ数を表示します。",
@@ -388,8 +802,10 @@
                 },
                 navigator: {
                     enableTitle: "タブツリーのナビゲーションパネルを有効にする",
-                    window: "ウィンドウ {n}",
-                    workspace: "ワークスペース {n}",
+                    showAiTitle: "AI 整理ボタンを表示",
+                    showCollapseTitle: "「すべて折りたたむ」ボタンを表示",
+                    showExpandTitle: "「すべて展開」ボタンを表示",
+                    showLockTitle: "「パネルを固定」ボタンを表示",
                     empty: "親タブはありません",
                     lock: "パネルを固定",
                     unlock: "パネルの固定を解除",
@@ -421,6 +837,12 @@
                     blue: "青",
                     green: "緑",
                     purple: "紫",
+                    red: "赤",
+                    cyan: "シアン",
+                    pink: "ピンク",
+                    orange: "オレンジ",
+                    indigo: "インディゴ",
+                    lime: "ライム",
                     gray: "グレー",
                 },
             },
@@ -440,11 +862,9 @@
                 sourceTab: "원래 탭",
                 virtualNotice: "탭 트리에서 자동으로 만든 가상 상위 탭입니다. 하위 탭이 모두 닫히거나 이동되면 자동으로 닫힙니다",
                 virtualJumpTitle: "원래 탭으로 이동",
-                modName: "탭 트리 (Tabs Tree)",
+                modName: "탭 트리",
                 modDesc: "Zen 세로 탭 바를 접고 펼칠 수 있는 트리로 구성합니다. 자동 중첩, 안내선, 드래그 배치, 가상 그룹을 지원합니다.",
-                settingsClose: "닫기",
                 sepTree: "계층 및 그룹",
-                sepUi: "동작 및 알림",
                 maxDepthTitle: "최대 계층 깊이",
                 optUnlimited: "제한 없음",
                 levelFmt: "{n}단계",
@@ -459,7 +879,11 @@
                     virtualDestroyOnEmpty: "마지막 하위 탭을 닫거나 그룹 밖으로 옮기면 그룹 탭도 닫습니다.",
                     dblclickToggle: "펼친 사이드바에서 상위 탭 제목이나 옆 여백을 두 번 클릭하세요. 아이콘은 한 번 클릭하세요.",
                     statusDot: "트리가 접혀 있을 때 숨은 탭의 소리 재생, 자동 재생 차단, 확인 필요 상태를 알립니다.",
-                    navigatorEnabled: "탭 표시줄 왼쪽 끝에 마우스를 대면 다른 창과 작업 공간의 상위 탭으로 전환할 수 있습니다.",
+                    navigatorEnabled: "탭 표시줄 왼쪽 끝에 마우스를 대면 현재 작업 공간의 브랜치를 빠르게 탐색하고 전환할 수 있습니다.",
+                    navigatorShowAi: "탐색 패널 상단 바에 AI 정리 버튼을 표시합니다.",
+                    navigatorShowCollapse: "탐색 패널 상단 바에 모두 접기 버튼을 표시합니다.",
+                    navigatorShowExpand: "탐색 패널 상단 바에 모두 펼치기 버튼을 표시합니다.",
+                    navigatorShowLock: "탐색 패널 상단 바에 패널 고정 버튼을 표시합니다.",
                     showParentMarker: "트리가 접혀도 상위 탭 아이콘 아래에 짧은 선을 표시합니다.",
                     parentMarkerScope: "각 트리의 맨 위 탭이나 하위 탭이 있는 모든 탭을 표시합니다.",
                     showCollapsedCount: "사이드바에서 접힌 상위 탭에 가지의 탭 수를 표시합니다.",
@@ -471,8 +895,10 @@
                 },
                 navigator: {
                     enableTitle: "탭 트리 탐색 패널 사용",
-                    window: "창 {n}",
-                    workspace: "작업 공간 {n}",
+                    showAiTitle: "AI 정리 버튼 표시",
+                    showCollapseTitle: "모두 접기 버튼 표시",
+                    showExpandTitle: "모두 펼치기 버튼 표시",
+                    showLockTitle: "패널 고정 버튼 표시",
                     empty: "상위 탭이 없습니다",
                     lock: "패널 고정",
                     unlock: "패널 고정 해제",
@@ -504,6 +930,12 @@
                     blue: "파란색",
                     green: "초록색",
                     purple: "보라색",
+                    red: "빨간색",
+                    cyan: "청록색",
+                    pink: "분홍색",
+                    orange: "주황색",
+                    indigo: "남색",
+                    lime: "라임색",
                     gray: "회색",
                 },
             },
@@ -523,11 +955,9 @@
                 sourceTab: "Quell-Tab",
                 virtualNotice: "Automatisch vom Tab-Baum erstellter virtueller Eltern-Tab; wird geschlossen, sobald alle Unter-Tabs geschlossen oder verschoben wurden",
                 virtualJumpTitle: "Zum Quell-Tab wechseln",
-                modName: "Tab-Baum (Tabs Tree)",
+                modName: "Tab-Baum",
                 modDesc: "Verwandelt die vertikale Seitenleiste in einen einklappbaren Tab-Baum mit automatischer Verschachtelung, Hilfslinien und virtuellen Gruppen.",
-                settingsClose: "Schließen",
                 sepTree: "Ebenen und Gruppen",
-                sepUi: "Bedienung und Hinweise",
                 maxDepthTitle: "Maximale Verschachtelung",
                 optUnlimited: "Unbegrenzt",
                 levelFmt: "Ebene {n}",
@@ -542,7 +972,11 @@
                     virtualDestroyOnEmpty: "Schließt den Gruppen-Tab, sobald der letzte untergeordnete Tab geschlossen oder herausverschoben wird.",
                     dblclickToggle: "In der ausgeklappten Seitenleiste auf oder neben den Titel doppelklicken. Beim Symbol genügt ein Klick.",
                     statusDot: "Eingeklappte Tabs melden Ton, blockierte automatische Wiedergabe oder nötige Aufmerksamkeit bei ausgeblendeten Tabs.",
-                    navigatorEnabled: "Am linken Rand der Tableiste öffnet sich die Navigation für übergeordnete Tabs aller Fenster und Arbeitsbereiche.",
+                    navigatorEnabled: "Am linken Rand der Tableiste öffnet sich die Navigation für Zweige im aktuellen Arbeitsbereich.",
+                    navigatorShowAi: "Zeigt die KI-Schaltfläche in der Kopfleiste des Navigationspanels.",
+                    navigatorShowCollapse: "Zeigt die Schaltfläche „Alle einklappen“ in der Kopfleiste des Navigationspanels.",
+                    navigatorShowExpand: "Zeigt die Schaltfläche „Alle ausklappen“ in der Kopfleiste des Navigationspanels.",
+                    navigatorShowLock: "Zeigt die Schaltfläche „Panel fixieren“ in der Kopfleiste des Navigationspanels.",
                     showParentMarker: "Zeigt einen kurzen Strich unter dem Symbol, auch im eingeklappten Zustand.",
                     parentMarkerScope: "Markiert nur die Baumspitzen oder alle Tabs mit untergeordneten Tabs.",
                     showCollapsedCount: "Zeigt die Tab-Anzahl am eingeklappten übergeordneten Tab in der Seitenleiste.",
@@ -554,8 +988,10 @@
                 },
                 navigator: {
                     enableTitle: "Navigationspanel für Tab-Bäume aktivieren",
-                    window: "Fenster {n}",
-                    workspace: "Arbeitsbereich {n}",
+                    showAiTitle: "KI-Ordnen-Schaltfläche anzeigen",
+                    showCollapseTitle: "„Alle einklappen“ anzeigen",
+                    showExpandTitle: "„Alle ausklappen“ anzeigen",
+                    showLockTitle: "„Panel fixieren“ anzeigen",
                     empty: "Keine übergeordneten Tabs",
                     lock: "Panel fixieren",
                     unlock: "Panelfixierung aufheben",
@@ -587,6 +1023,12 @@
                     blue: "Blau",
                     green: "Grün",
                     purple: "Violett",
+                    red: "Rot",
+                    cyan: "Cyan",
+                    pink: "Rosa",
+                    orange: "Orange",
+                    indigo: "Indigo",
+                    lime: "Limette",
                     gray: "Grau",
                 },
             },
@@ -608,9 +1050,7 @@
                 virtualJumpTitle: "Aller à l’onglet d’origine",
                 modName: "Arborescence des onglets",
                 modDesc: "Organisez la barre latérale verticale en arborescence pliable avec imbrication automatique, repères visuels et groupes virtuels.",
-                settingsClose: "Fermer",
                 sepTree: "Niveaux et groupes",
-                sepUi: "Commandes et alertes",
                 maxDepthTitle: "Profondeur maximale",
                 optUnlimited: "Sans limite",
                 levelFmt: "Niveau {n}",
@@ -625,7 +1065,11 @@
                     virtualDestroyOnEmpty: "Ferme l’onglet du groupe quand le dernier sous-onglet est fermé ou retiré.",
                     dblclickToggle: "Dans la barre latérale déployée, double-cliquez sur le titre parent ou à côté. Cliquez une fois près de l’icône.",
                     statusDot: "Un parent replié signale le son, la lecture automatique bloquée ou l’attention requise par un onglet masqué.",
-                    navigatorEnabled: "Survolez le bord gauche de la barre d’onglets pour accéder aux parents des différentes fenêtres et espaces de travail.",
+                    navigatorEnabled: "Survolez le bord gauche de la barre d’onglets pour parcourir et changer de branche dans l’espace de travail actuel.",
+                    navigatorShowAi: "Affiche le bouton IA dans la barre supérieure du panneau.",
+                    navigatorShowCollapse: "Affiche le bouton « Tout réduire » dans la barre supérieure du panneau.",
+                    navigatorShowExpand: "Affiche le bouton « Tout développer » dans la barre supérieure du panneau.",
+                    navigatorShowLock: "Affiche le bouton « Verrouiller le panneau » dans la barre supérieure du panneau.",
                     showParentMarker: "Place un trait sous l’icône du parent, même replié.",
                     parentMarkerScope: "Marque les racines ou tous les onglets qui ont des sous-onglets.",
                     showCollapsedCount: "Affiche le nombre d’onglets de la branche sur le parent replié dans la barre latérale.",
@@ -637,8 +1081,10 @@
                 },
                 navigator: {
                     enableTitle: "Activer le panneau de navigation de l’arborescence des onglets",
-                    window: "Fenêtre {n}",
-                    workspace: "Espace de travail {n}",
+                    showAiTitle: "Afficher le bouton d’organisation IA",
+                    showCollapseTitle: "Afficher « Tout réduire »",
+                    showExpandTitle: "Afficher « Tout développer »",
+                    showLockTitle: "Afficher « Verrouiller le panneau »",
                     empty: "Aucun onglet parent",
                     lock: "Verrouiller le panneau",
                     unlock: "Déverrouiller le panneau",
@@ -670,6 +1116,12 @@
                     blue: "Bleu",
                     green: "Vert",
                     purple: "Violet",
+                    red: "Rouge",
+                    cyan: "Cyan",
+                    pink: "Rose",
+                    orange: "Orange",
+                    indigo: "Indigo",
+                    lime: "Citron vert",
                     gray: "Gris",
                 },
             },
@@ -691,9 +1143,7 @@
                 virtualJumpTitle: "Ir a la pestaña de origen",
                 modName: "Árbol de pestañas",
                 modDesc: "Convierte la barra vertical en un árbol plegable con anidado automático, líneas guía, arrastrar y soltar y grupos virtuales.",
-                settingsClose: "Cerrar",
                 sepTree: "Niveles y grupos",
-                sepUi: "Controles y avisos",
                 maxDepthTitle: "Nivel máximo de anidación",
                 optUnlimited: "Sin límite",
                 levelFmt: "Nivel {n}",
@@ -709,6 +1159,10 @@
                     dblclickToggle: "Con la barra lateral desplegada, haz doble clic en el título principal o junto a él. En el icono basta un clic.",
                     statusDot: "La pestaña principal contraída avisa de sonido, reproducción automática bloqueada o atención pendiente en pestañas ocultas.",
                     navigatorEnabled: "Sitúa el puntero en el borde izquierdo de la barra de pestañas para acceder a pestañas principales de otras ventanas y espacios.",
+                    navigatorShowAi: "Muestra el botón de IA en la barra superior del panel.",
+                    navigatorShowCollapse: "Muestra el botón «Contraer todo» en la barra superior del panel.",
+                    navigatorShowExpand: "Muestra el botón «Expandir todo» en la barra superior del panel.",
+                    navigatorShowLock: "Muestra el botón «Bloquear el panel» en la barra superior del panel.",
                     showParentMarker: "Muestra una raya bajo el icono principal, incluso cuando el árbol está contraído.",
                     parentMarkerScope: "Marca la raíz de cada árbol o todas las pestañas con secundarias.",
                     showCollapsedCount: "Muestra el total de la rama en la pestaña principal contraída de la barra lateral.",
@@ -720,8 +1174,10 @@
                 },
                 navigator: {
                     enableTitle: "Activar el panel de navegación del árbol de pestañas",
-                    window: "Ventana {n}",
-                    workspace: "Espacio de trabajo {n}",
+                    showAiTitle: "Mostrar botón de organización IA",
+                    showCollapseTitle: "Mostrar «Contraer todo»",
+                    showExpandTitle: "Mostrar «Expandir todo»",
+                    showLockTitle: "Mostrar «Bloquear el panel»",
                     empty: "No hay pestañas principales",
                     lock: "Bloquear el panel",
                     unlock: "Desbloquear el panel",
@@ -753,6 +1209,12 @@
                     blue: "Azul",
                     green: "Verde",
                     purple: "Morado",
+                    red: "Rojo",
+                    cyan: "Cian",
+                    pink: "Rosa",
+                    orange: "Naranja",
+                    indigo: "Índigo",
+                    lime: "Lima",
                     gray: "Gris",
                 },
             },
@@ -774,9 +1236,7 @@
                 virtualJumpTitle: "Ir para a aba de origem",
                 modName: "Árvore de Abas",
                 modDesc: "Transforme a barra vertical do Zen em uma árvore recolhível com aninhamento automático, linhas-guia e grupos virtuais.",
-                settingsClose: "Fechar",
                 sepTree: "Níveis e grupos",
-                sepUi: "Controles e avisos",
                 maxDepthTitle: "Limite de níveis",
                 optUnlimited: "Sem limite",
                 levelFmt: "Nível {n}",
@@ -792,6 +1252,10 @@
                     dblclickToggle: "Na barra lateral expandida, clique duas vezes no título da aba principal ou ao lado. No ícone, basta um clique.",
                     statusDot: "A aba recolhida avisa se uma aba oculta toca som, tem reprodução automática bloqueada ou exige atenção.",
                     navigatorEnabled: "Passe o ponteiro pela borda esquerda da barra de abas para acessar abas principais de outras janelas e espaços.",
+                    navigatorShowAi: "Exibe o botão de IA na barra superior do painel.",
+                    navigatorShowCollapse: "Exibe o botão “Recolher tudo” na barra superior do painel.",
+                    navigatorShowExpand: "Exibe o botão “Expandir tudo” na barra superior do painel.",
+                    navigatorShowLock: "Exibe o botão “Bloquear painel” na barra superior do painel.",
                     showParentMarker: "Mostra um traço sob o ícone da aba principal, mesmo recolhida.",
                     parentMarkerScope: "Marca a raiz de cada árvore ou todas as abas com filhas.",
                     showCollapsedCount: "Mostra a contagem do ramo na aba principal recolhida da barra lateral.",
@@ -803,8 +1267,10 @@
                 },
                 navigator: {
                     enableTitle: "Ativar o painel de navegação da árvore de abas",
-                    window: "Janela {n}",
-                    workspace: "Espaço de trabalho {n}",
+                    showAiTitle: "Mostrar botão de organização IA",
+                    showCollapseTitle: "Mostrar “Recolher tudo”",
+                    showExpandTitle: "Mostrar “Expandir tudo”",
+                    showLockTitle: "Mostrar “Bloquear painel”",
                     empty: "Nenhuma aba principal",
                     lock: "Bloquear painel",
                     unlock: "Desbloquear painel",
@@ -836,6 +1302,12 @@
                     blue: "Azul",
                     green: "Verde",
                     purple: "Roxo",
+                    red: "Vermelho",
+                    cyan: "Ciano",
+                    pink: "Rosa",
+                    orange: "Laranja",
+                    indigo: "Índigo",
+                    lime: "Lima",
                     gray: "Cinza",
                 },
             },
@@ -857,9 +1329,7 @@
                 virtualJumpTitle: "Ir para o separador de origem",
                 modName: "Árvore de Separadores",
                 modDesc: "Organize a barra vertical do Zen numa árvore recolhível com aninhamento automático, linhas de guia e grupos virtuais.",
-                settingsClose: "Fechar",
                 sepTree: "Níveis e grupos",
-                sepUi: "Controlos e avisos",
                 maxDepthTitle: "Limite de níveis",
                 optUnlimited: "Sem limite",
                 levelFmt: "Nível {n}",
@@ -875,6 +1345,10 @@
                     dblclickToggle: "Na barra lateral expandida, faça duplo clique no título do separador principal ou ao lado. Na zona do ícone basta um clique.",
                     statusDot: "O separador recolhido avisa se um separador oculto reproduz som, tem a reprodução automática bloqueada ou exige atenção.",
                     navigatorEnabled: "Passe o ponteiro pelo extremo esquerdo da barra para aceder a separadores principais de outras janelas e espaços de trabalho.",
+                    navigatorShowAi: "Mostra o botão de IA na barra superior do painel.",
+                    navigatorShowCollapse: "Mostra o botão «Recolher tudo» na barra superior do painel.",
+                    navigatorShowExpand: "Mostra o botão «Expandir tudo» na barra superior do painel.",
+                    navigatorShowLock: "Mostra o botão «Bloquear o painel» na barra superior do painel.",
                     showParentMarker: "Mostra um traço sob o ícone do separador principal, mesmo recolhido.",
                     parentMarkerScope: "Marca a raiz ou todos os separadores com subordinados.",
                     showCollapsedCount: "Mostra a contagem do ramo no separador principal recolhido da barra lateral.",
@@ -886,8 +1360,10 @@
                 },
                 navigator: {
                     enableTitle: "Ativar o painel de navegação da árvore de separadores",
-                    window: "Janela {n}",
-                    workspace: "Área de trabalho {n}",
+                    showAiTitle: "Mostrar botão de organização IA",
+                    showCollapseTitle: "Mostrar «Recolher tudo»",
+                    showExpandTitle: "Mostrar «Expandir tudo»",
+                    showLockTitle: "Mostrar «Bloquear o painel»",
                     empty: "Nenhum separador principal",
                     lock: "Bloquear o painel",
                     unlock: "Desbloquear o painel",
@@ -919,6 +1395,12 @@
                     blue: "Azul",
                     green: "Verde",
                     purple: "Roxo",
+                    red: "Vermelho",
+                    cyan: "Ciano",
+                    pink: "Rosa",
+                    orange: "Laranja",
+                    indigo: "Índigo",
+                    lime: "Lima",
                     gray: "Cinzento",
                 },
             },
@@ -940,9 +1422,7 @@
                 virtualJumpTitle: "Vai alla scheda di origine",
                 modName: "Albero delle schede",
                 modDesc: "Trasforma la barra verticale in un albero comprimibile con annidamento automatico, linee guida, trascinamento e gruppi virtuali.",
-                settingsClose: "Chiudi",
                 sepTree: "Livelli e gruppi",
-                sepUi: "Comandi e avvisi",
                 maxDepthTitle: "Livelli massimi",
                 optUnlimited: "Nessun limite",
                 levelFmt: "Livello {n}",
@@ -958,6 +1438,10 @@
                     dblclickToggle: "Nella barra laterale allargata, fai doppio clic sul titolo della scheda principale o accanto. Sull’icona basta un clic.",
                     statusDot: "La scheda compressa segnala audio, riproduzione automatica bloccata o richieste di attenzione dalle schede nascoste.",
                     navigatorEnabled: "Sposta il puntatore al bordo sinistro della barra delle schede per raggiungere schede principali di altre finestre e aree di lavoro.",
+                    navigatorShowAi: "Mostra il pulsante IA nella barra superiore del pannello.",
+                    navigatorShowCollapse: "Mostra il pulsante «Comprimi tutto» nella barra superiore del pannello.",
+                    navigatorShowExpand: "Mostra il pulsante «Espandi tutto» nella barra superiore del pannello.",
+                    navigatorShowLock: "Mostra il pulsante «Blocca pannello» nella barra superiore del pannello.",
                     showParentMarker: "Mostra un trattino sotto l’icona della scheda principale, anche se compressa.",
                     parentMarkerScope: "Contrassegna solo le radici o tutte le schede con sottoschede.",
                     showCollapsedCount: "Mostra il conteggio del ramo sulla scheda principale compressa nella barra laterale.",
@@ -969,8 +1453,10 @@
                 },
                 navigator: {
                     enableTitle: "Attiva il pannello di navigazione dell’albero delle schede",
-                    window: "Finestra {n}",
-                    workspace: "Area di lavoro {n}",
+                    showAiTitle: "Mostra pulsante organizzazione IA",
+                    showCollapseTitle: "Mostra «Comprimi tutto»",
+                    showExpandTitle: "Mostra «Espandi tutto»",
+                    showLockTitle: "Mostra «Blocca pannello»",
                     empty: "Nessuna scheda principale",
                     lock: "Blocca pannello",
                     unlock: "Sblocca pannello",
@@ -1002,6 +1488,12 @@
                     blue: "Blu",
                     green: "Verde",
                     purple: "Viola",
+                    red: "Rosso",
+                    cyan: "Ciano",
+                    pink: "Rosa",
+                    orange: "Arancione",
+                    indigo: "Indaco",
+                    lime: "Lime",
                     gray: "Grigio",
                 },
             },
@@ -1023,9 +1515,7 @@
                 virtualJumpTitle: "Перейти к исходной вкладке",
                 modName: "Дерево вкладок",
                 modDesc: "Превращает боковую панель в сворачиваемое дерево вкладок с авто-вложением, линиями уровня, перетаскиванием и виртуальными группами.",
-                settingsClose: "Закрыть",
                 sepTree: "Уровни и группы",
-                sepUi: "Управление и уведомления",
                 maxDepthTitle: "Максимальная глубина вложенности",
                 optUnlimited: "Без ограничений",
                 levelFmt: "{n} ур.",
@@ -1041,6 +1531,10 @@
                     dblclickToggle: "В развёрнутой боковой панели дважды щёлкните заголовок родительской вкладки или рядом с ним. У значка достаточно одного щелчка.",
                     statusDot: "Свёрнутая вкладка сигнализирует о звуке, блокировке автовоспроизведения или запросе внимания от скрытых вкладок.",
                     navigatorEnabled: "Наведите указатель на левый край панели вкладок, чтобы перейти к родительским вкладкам разных окон и рабочих областей.",
+                    navigatorShowAi: "Отображает кнопку ИИ в верхней панели навигации.",
+                    navigatorShowCollapse: "Отображает кнопку «Свернуть все» в верхней панели навигации.",
+                    navigatorShowExpand: "Отображает кнопку «Развернуть все» в верхней панели навигации.",
+                    navigatorShowLock: "Отображает кнопку «Закрепить панель» в верхней панели навигации.",
                     showParentMarker: "Показывает полоску под значком родительской вкладки даже в свёрнутом дереве.",
                     parentMarkerScope: "Отмечает корни деревьев или все вкладки с дочерними.",
                     showCollapsedCount: "Показывает число вкладок ветки на свёрнутой родительской вкладке в боковой панели.",
@@ -1052,8 +1546,10 @@
                 },
                 navigator: {
                     enableTitle: "Включить панель навигации по дереву вкладок",
-                    window: "Окно {n}",
-                    workspace: "Рабочее пространство {n}",
+                    showAiTitle: "Показать кнопку ИИ-группировки",
+                    showCollapseTitle: "Показать «Свернуть все»",
+                    showExpandTitle: "Показать «Развернуть все»",
+                    showLockTitle: "Показать «Закрепить панель»",
                     empty: "Нет родительских вкладок",
                     lock: "Закрепить панель",
                     unlock: "Открепить панель",
@@ -1085,6 +1581,12 @@
                     blue: "Синий",
                     green: "Зелёный",
                     purple: "Фиолетовый",
+                    red: "Красный",
+                    cyan: "Циан",
+                    pink: "Розовый",
+                    orange: "Оранжевый",
+                    indigo: "Индиго",
+                    lime: "Лаймовый",
                     gray: "Серый",
                 },
             },
@@ -1106,9 +1608,7 @@
                 virtualJumpTitle: "Перейти до початкової вкладки",
                 modName: "Дерево вкладок",
                 modDesc: "Перетворює вертикальну панель на дерево вкладок із авто-вкладенням, напрямними лініями, перетягуванням та віртуальними групами.",
-                settingsClose: "Закрити",
                 sepTree: "Рівні та групи",
-                sepUi: "Керування й сповіщення",
                 maxDepthTitle: "Максимальна глибина вкладеності",
                 optUnlimited: "Без обмежень",
                 levelFmt: "{n} рів.",
@@ -1124,6 +1624,10 @@
                     dblclickToggle: "У розгорнутій бічній панелі двічі клацніть заголовок батьківської вкладки або поруч. Біля піктограми досить одного клацання.",
                     statusDot: "Згорнута вкладка повідомляє про звук, блокування автовідтворення або запит уваги від прихованих вкладок.",
                     navigatorEnabled: "Наведіть вказівник на лівий край панелі вкладок, щоб перейти до батьківських вкладок інших вікон і просторів.",
+                    navigatorShowAi: "Показує кнопку ШІ у верхній панелі навігації.",
+                    navigatorShowCollapse: "Показує кнопку «Згорнути всі» у верхній панелі навігації.",
+                    navigatorShowExpand: "Показує кнопку «Розгорнути всі» у верхній панелі навігації.",
+                    navigatorShowLock: "Показує кнопку «Закріпити панель» у верхній панелі навігації.",
                     showParentMarker: "Показує риску під піктограмою батьківської вкладки навіть у згорнутому дереві.",
                     parentMarkerScope: "Позначає корені дерев або всі вкладки з дочірніми.",
                     showCollapsedCount: "Показує кількість вкладок гілки на згорнутій батьківській вкладці в бічній панелі.",
@@ -1135,8 +1639,10 @@
                 },
                 navigator: {
                     enableTitle: "Увімкнути панель навігації деревом вкладок",
-                    window: "Вікно {n}",
-                    workspace: "Робочий простір {n}",
+                    showAiTitle: "Показувати кнопку ШІ-групування",
+                    showCollapseTitle: "Показувати «Згорнути всі»",
+                    showExpandTitle: "Показувати «Розгорнути всі»",
+                    showLockTitle: "Показувати «Закріпити панель»",
                     empty: "Немає батьківських вкладок",
                     lock: "Закріпити панель",
                     unlock: "Відкріпити панель",
@@ -1168,6 +1674,12 @@
                     blue: "Синій",
                     green: "Зелений",
                     purple: "Фіолетовий",
+                    red: "Червоний",
+                    cyan: "Ціан",
+                    pink: "Рожевий",
+                    orange: "Помаранчевий",
+                    indigo: "Індиго",
+                    lime: "Лаймовий",
                     gray: "Сірий",
                 },
             },
@@ -1187,11 +1699,9 @@
                 sourceTab: "Karta źródłowa",
                 virtualNotice: "Wirtualna karta nadrzędna utworzona automatycznie przez Drzewo kart; zamknie się po zamknięciu lub przeniesieniu wszystkich kart podrzędnych",
                 virtualJumpTitle: "Przejdź do karty źródłowej",
-                modName: "Drzewo kart (Tabs Tree)",
+                modName: "Drzewo kart",
                 modDesc: "Zmienia pionowy pasek w zwijane drzewo kart z automatycznym zagnieżdżaniem, liniami pomocniczymi i wirtualnymi grupami.",
-                settingsClose: "Zamknij",
                 sepTree: "Poziomy i grupy",
-                sepUi: "Sterowanie i powiadomienia",
                 maxDepthTitle: "Maksymalna głębokość zagnieżdżenia",
                 optUnlimited: "Bez ograniczeń",
                 levelFmt: "Poziom {n}",
@@ -1207,6 +1717,10 @@
                     dblclickToggle: "Na rozwiniętym pasku bocznym kliknij dwukrotnie tytuł nadrzędnej karty lub obok niego. Przy ikonie wystarczy jedno kliknięcie.",
                     statusDot: "Zwinięta karta sygnalizuje dźwięk, blokadę autoodtwarzania lub potrzebę uwagi w ukrytych kartach.",
                     navigatorEnabled: "Najedź na lewą krawędź paska kart, by przejść do kart nadrzędnych w innych oknach i obszarach roboczych.",
+                    navigatorShowAi: "Wyświetla przycisk AI na górnym pasku panelu nawigacji.",
+                    navigatorShowCollapse: "Wyświetla przycisk „Zwiń wszystkie” na górnym pasku panelu nawigacji.",
+                    navigatorShowExpand: "Wyświetla przycisk „Rozwiń wszystkie” na górnym pasku panelu nawigacji.",
+                    navigatorShowLock: "Wyświetla przycisk „Przypnij panel” na górnym pasku panelu nawigacji.",
                     showParentMarker: "Pokazuje kreskę pod ikoną karty nadrzędnej, także po zwinięciu drzewa.",
                     parentMarkerScope: "Oznacza korzenie drzew lub wszystkie karty z kartami podrzędnymi.",
                     showCollapsedCount: "Pokazuje liczbę kart gałęzi na zwiniętej karcie nadrzędnej w pasku bocznym.",
@@ -1218,8 +1732,10 @@
                 },
                 navigator: {
                     enableTitle: "Włącz panel nawigacji po drzewie kart",
-                    window: "Okno {n}",
-                    workspace: "Obszar roboczy {n}",
+                    showAiTitle: "Pokaż przycisk grupowania AI",
+                    showCollapseTitle: "Pokaż „Zwiń wszystkie”",
+                    showExpandTitle: "Pokaż „Rozwiń wszystkie”",
+                    showLockTitle: "Pokaż „Przypnij panel”",
                     empty: "Brak kart nadrzędnych",
                     lock: "Przypnij panel",
                     unlock: "Odepnij panel",
@@ -1251,6 +1767,12 @@
                     blue: "Niebieski",
                     green: "Zielony",
                     purple: "Fioletowy",
+                    red: "Czerwony",
+                    cyan: "Cyjan",
+                    pink: "Różowy",
+                    orange: "Pomarańczowy",
+                    indigo: "Indygo",
+                    lime: "Limonkowy",
                     gray: "Szary",
                 },
             },
@@ -1270,11 +1792,9 @@
                 sourceTab: "Brontabblad",
                 virtualNotice: "Virtueel bovenliggend tabblad, automatisch aangemaakt door Tabbladboom; wordt gesloten zodra alle onderliggende tabbladen weg zijn",
                 virtualJumpTitle: "Ga naar brontabblad",
-                modName: "Tabbladboom (Tabs Tree)",
+                modName: "Tabbladboom",
                 modDesc: "Organiseert verticale tabbladen in een inklapbare boomstructuur met automatisch nesten, gidslijnen en virtuele groepen.",
-                settingsClose: "Sluiten",
                 sepTree: "Niveaus en groepen",
-                sepUi: "Bediening en meldingen",
                 maxDepthTitle: "Maximumaantal niveaus",
                 optUnlimited: "Onbeperkt",
                 levelFmt: "Niveau {n}",
@@ -1290,6 +1810,10 @@
                     dblclickToggle: "Dubbelklik in de uitgeklapte zijbalk op of naast de bovenliggende tabbladtitel. Bij het pictogram volstaat één klik.",
                     statusDot: "Een ingeklapt tabblad signaleert geluid, geblokkeerd automatisch afspelen of gevraagde aandacht bij verborgen tabbladen.",
                     navigatorEnabled: "Wijs de linkerrand van de tabbladbalk aan om naar bovenliggende tabbladen in andere vensters en werkruimten te gaan.",
+                    navigatorShowAi: "Toont de AI-knop in de bovenbalk van het navigatiepaneel.",
+                    navigatorShowCollapse: "Toont de knop ‘Alles samenvouwen’ in de bovenbalk van het navigatiepaneel.",
+                    navigatorShowExpand: "Toont de knop ‘Alles uitvouwen’ in de bovenbalk van het navigatiepaneel.",
+                    navigatorShowLock: "Toont de knop ‘Paneel vastzetten’ in de bovenbalk van het navigatiepaneel.",
                     showParentMarker: "Toont een streepje onder het bovenliggende tabbladpictogram, ook als de boom is ingeklapt.",
                     parentMarkerScope: "Markeert de wortel of alle tabbladen met onderliggende tabbladen.",
                     showCollapsedCount: "Toont op het ingeklapte tabblad in de zijbalk hoeveel tabbladen de tak telt.",
@@ -1301,8 +1825,10 @@
                 },
                 navigator: {
                     enableTitle: "Navigatiepaneel voor de tabbladboom inschakelen",
-                    window: "Venster {n}",
-                    workspace: "Werkruimte {n}",
+                    showAiTitle: "AI-ordeningsknop tonen",
+                    showCollapseTitle: "‘Alles samenvouwen’ tonen",
+                    showExpandTitle: "‘Alles uitvouwen’ tonen",
+                    showLockTitle: "‘Paneel vastzetten’ tonen",
                     empty: "Geen bovenliggende tabbladen",
                     lock: "Paneel vastzetten",
                     unlock: "Paneel losmaken",
@@ -1334,6 +1860,12 @@
                     blue: "Blauw",
                     green: "Groen",
                     purple: "Paars",
+                    red: "Rood",
+                    cyan: "Cyaan",
+                    pink: "Roze",
+                    orange: "Oranje",
+                    indigo: "Indigo",
+                    lime: "Limoen",
                     gray: "Grijs",
                 },
             },
@@ -1355,9 +1887,7 @@
                 virtualJumpTitle: "Kaynak sekmeye git",
                 modName: "Sekme Ağacı",
                 modDesc: "Dikey sekme çubuğunu otomatik iç içe geçme, kılavuz çizgileri, sürükle-bırak ve sanal gruplarla katlanabilir bir ağaca dönüştürür.",
-                settingsClose: "Kapat",
                 sepTree: "Düzeyler ve gruplar",
-                sepUi: "Denetimler ve uyarılar",
                 maxDepthTitle: "En fazla iç içe geçme düzeyi",
                 optUnlimited: "Sınırsız",
                 levelFmt: "{n}. Düzey",
@@ -1373,6 +1903,10 @@
                     dblclickToggle: "Geniş kenar çubuğunda üst sekmenin başlığına ya da yanına çift tıklayın. Simge alanında tek tıklama yeterlidir.",
                     statusDot: "Daraltılan üst sekme, gizli sekmelerde ses, engellenen otomatik oynatma veya dikkat gereksinimini bildirir.",
                     navigatorEnabled: "Farklı pencere ve çalışma alanlarındaki üst sekmelere geçmek için işaretçiyi sekme çubuğunun sol kenarına götürün.",
+                    navigatorShowAi: "Gezinme paneli üst çubuğunda yapay zekâ düğmesini gösterir.",
+                    navigatorShowCollapse: "Gezinme paneli üst çubuğunda “Tümünü Daralt” düğmesini gösterir.",
+                    navigatorShowExpand: "Gezinme paneli üst çubuğunda “Tümünü Genişlet” düğmesini gösterir.",
+                    navigatorShowLock: "Gezinme paneli üst çubuğunda “Paneli sabitle” düğmesini gösterir.",
                     showParentMarker: "Ağaç daraltıldığında da üst sekmenin simgesi altında kısa bir çizgi gösterir.",
                     parentMarkerScope: "Yalnızca kök sekmeleri veya alt sekmesi olan tüm sekmeleri işaretler.",
                     showCollapsedCount: "Kenar çubuğundaki daraltılmış üst sekmede dalın sekme sayısını gösterir.",
@@ -1384,8 +1918,10 @@
                 },
                 navigator: {
                     enableTitle: "Sekme ağacı gezinme panelini etkinleştir",
-                    window: "Pencere {n}",
-                    workspace: "Çalışma alanı {n}",
+                    showAiTitle: "Yapay zekâ düğmesini göster",
+                    showCollapseTitle: "“Tümünü Daralt” düğmesini göster",
+                    showExpandTitle: "“Tümünü Genişlet” düğmesini göster",
+                    showLockTitle: "“Paneli sabitle” düğmesini göster",
                     empty: "Üst sekme yok",
                     lock: "Paneli sabitle",
                     unlock: "Paneli serbest bırak",
@@ -1417,6 +1953,12 @@
                     blue: "Mavi",
                     green: "Yeşil",
                     purple: "Mor",
+                    red: "Kırmızı",
+                    cyan: "Camgöbeği",
+                    pink: "Pembe",
+                    orange: "Turuncu",
+                    indigo: "Çivit",
+                    lime: "Limon yeşili",
                     gray: "Gri",
                 },
             },
@@ -1436,11 +1978,9 @@
                 sourceTab: "Thẻ nguồn",
                 virtualNotice: "Thẻ cha ảo được Cây thẻ tự động tạo; sẽ tự đóng khi mọi thẻ con đã đóng hoặc chuyển ra ngoài",
                 virtualJumpTitle: "Đi tới thẻ nguồn",
-                modName: "Cây Thẻ (Tabs Tree)",
+                modName: "Cây Thẻ",
                 modDesc: "Tổ chức thanh thẻ dọc thành cây có thể thu gọn với tự động lồng ghép, đường dẫn hướng, kéo thả và nhóm thẻ ảo.",
-                settingsClose: "Đóng",
                 sepTree: "Cấp và nhóm",
-                sepUi: "Thao tác và thông báo",
                 maxDepthTitle: "Số cấp lồng nhau tối đa",
                 optUnlimited: "Không giới hạn",
                 levelFmt: "Mức {n}",
@@ -1456,6 +1996,10 @@
                     dblclickToggle: "Khi thanh bên mở rộng, nhấp đúp vào tiêu đề thẻ cha hoặc bên cạnh. Vùng biểu tượng chỉ cần nhấp một lần.",
                     statusDot: "Thẻ cha thu gọn báo khi thẻ ẩn phát âm thanh, bị chặn tự phát hoặc cần chú ý.",
                     navigatorEnabled: "Rê chuột sát mép trái thanh thẻ để chuyển thẻ cha giữa các cửa sổ và không gian làm việc.",
+                    navigatorShowAi: "Hiển thị nút AI trên thanh trên cùng của bảng điều hướng.",
+                    navigatorShowCollapse: "Hiển thị nút «Thu gọn tất cả» trên thanh trên cùng của bảng điều hướng.",
+                    navigatorShowExpand: "Hiển thị nút «Mở rộng tất cả» trên thanh trên cùng của bảng điều hướng.",
+                    navigatorShowLock: "Hiển thị nút «Khóa bảng điều hướng» trên thanh trên cùng của bảng điều hướng.",
                     showParentMarker: "Hiện vạch dưới biểu tượng thẻ cha, kể cả khi thu gọn.",
                     parentMarkerScope: "Đánh dấu thẻ gốc hoặc mọi thẻ có thẻ con.",
                     showCollapsedCount: "Hiện số thẻ trong nhánh trên thẻ cha đã thu gọn ở thanh bên.",
@@ -1467,8 +2011,10 @@
                 },
                 navigator: {
                     enableTitle: "Bật bảng điều hướng cây thẻ",
-                    window: "Cửa sổ {n}",
-                    workspace: "Không gian làm việc {n}",
+                    showAiTitle: "Hiện nút sắp xếp AI",
+                    showCollapseTitle: "Hiện nút «Thu gọn tất cả»",
+                    showExpandTitle: "Hiện nút «Mở rộng tất cả»",
+                    showLockTitle: "Hiện nút «Khóa bảng điều hướng»",
                     empty: "Không có thẻ cha",
                     lock: "Khóa bảng điều hướng",
                     unlock: "Mở khóa bảng điều hướng",
@@ -1500,6 +2046,12 @@
                     blue: "Xanh dương",
                     green: "Xanh lá",
                     purple: "Tím",
+                    red: "Đỏ",
+                    cyan: "Xanh lơ",
+                    pink: "Hồng",
+                    orange: "Cam",
+                    indigo: "Chàm",
+                    lime: "Xanh chanh",
                     gray: "Xám",
                 },
             },
@@ -1519,11 +2071,9 @@
                 sourceTab: "Tab Sumber",
                 virtualNotice: "Tab induk virtual dibuat otomatis oleh Pohon Tab; akan tertutup otomatis jika semua tab anak ditutup atau dipindah",
                 virtualJumpTitle: "Buka tab sumber",
-                modName: "Pohon Tab (Tabs Tree)",
+                modName: "Pohon Tab",
                 modDesc: "Mengatur bilah tab vertikal menjadi pohon yang dapat diciutkan dengan penumpukan otomatis, garis pandu, dan grup virtual.",
-                settingsClose: "Tutup",
                 sepTree: "Tingkat dan grup",
-                sepUi: "Kontrol dan pemberitahuan",
                 maxDepthTitle: "Jumlah tingkat maksimum",
                 optUnlimited: "Tanpa batas",
                 levelFmt: "Tingkat {n}",
@@ -1539,6 +2089,10 @@
                     dblclickToggle: "Di bilah samping yang diperluas, klik dua kali judul tab induk atau di sampingnya. Area ikon cukup diklik sekali.",
                     statusDot: "Tab induk yang diciutkan menandai suara, putar otomatis yang diblokir, atau tab tersembunyi yang perlu diperhatikan.",
                     navigatorEnabled: "Arahkan penunjuk ke tepi kiri bilah tab untuk beralih ke tab induk di berbagai jendela dan ruang kerja.",
+                    navigatorShowAi: "Menampilkan tombol AI di bilah atas panel navigasi.",
+                    navigatorShowCollapse: "Menampilkan tombol “Ciutkan Semua” di bilah atas panel navigasi.",
+                    navigatorShowExpand: "Menampilkan tombol “Bentangkan Semua” di bilah atas panel navigasi.",
+                    navigatorShowLock: "Menampilkan tombol “Kunci panel” di bilah atas panel navigasi.",
                     showParentMarker: "Menampilkan garis di bawah ikon tab induk, termasuk saat diciutkan.",
                     parentMarkerScope: "Menandai tab akar atau semua tab yang punya tab anak.",
                     showCollapsedCount: "Menampilkan jumlah tab dalam cabang pada tab induk yang diciutkan di bilah samping.",
@@ -1550,8 +2104,10 @@
                 },
                 navigator: {
                     enableTitle: "Aktifkan panel navigasi pohon tab",
-                    window: "Jendela {n}",
-                    workspace: "Ruang kerja {n}",
+                    showAiTitle: "Tampilkan tombol atur AI",
+                    showCollapseTitle: "Tampilkan “Ciutkan Semua”",
+                    showExpandTitle: "Tampilkan “Bentangkan Semua”",
+                    showLockTitle: "Tampilkan “Kunci panel”",
                     empty: "Tidak ada tab induk",
                     lock: "Kunci panel",
                     unlock: "Buka kunci panel",
@@ -1583,6 +2139,12 @@
                     blue: "Biru",
                     green: "Hijau",
                     purple: "Ungu",
+                    red: "Merah",
+                    cyan: "Sian",
+                    pink: "Merah muda",
+                    orange: "Oranye",
+                    indigo: "Nila",
+                    lime: "Hijau limau",
                     gray: "Abu-abu",
                 },
             },
@@ -1602,11 +2164,9 @@
                 sourceTab: "แท็บต้นทาง",
                 virtualNotice: "แท็บหลักเสมือนที่สร้างอัตโนมัติโดยโครงสร้างแท็บ และจะปิดอัตโนมัติเมื่อปิดหรือย้ายแท็บย่อยทั้งหมดออก",
                 virtualJumpTitle: "ไปยังแท็บต้นทาง",
-                modName: "โครงสร้างแท็บ (Tabs Tree)",
+                modName: "โครงสร้างแท็บ",
                 modDesc: "จัดระเบียบแถบแท็บแนวตั้งเป็นโครงสร้างต้นไม้แบบย่อขยายได้ พร้อมจัดกลุ่มอัตโนมัติ เส้นนำทาง และกลุ่มแท็บเสมือน",
-                settingsClose: "ปิด",
                 sepTree: "ระดับและกลุ่ม",
-                sepUi: "การควบคุมและการแจ้งเตือน",
                 maxDepthTitle: "จำนวนระดับย่อยสูงสุด",
                 optUnlimited: "ไม่จำกัด",
                 levelFmt: "ระดับ {n}",
@@ -1622,6 +2182,10 @@
                     dblclickToggle: "เมื่อแถบด้านข้างขยาย ให้ดับเบิลคลิกชื่อแท็บหลักหรือพื้นที่ข้างชื่อ ส่วนไอคอนคลิกครั้งเดียว",
                     statusDot: "แท็บหลักที่ยุบจะแจ้งเมื่อแท็บซ่อนเล่นเสียง ถูกบล็อกการเล่นอัตโนมัติ หรือต้องการความสนใจ",
                     navigatorEnabled: "ชี้ที่ขอบซ้ายสุดของแถบแท็บเพื่อสลับแท็บหลักในหน้าต่างและพื้นที่ทำงานต่าง ๆ",
+                    navigatorShowAi: "แสดงปุ่ม AI บนแถบด้านบนของแผงนำทาง",
+                    navigatorShowCollapse: "แสดงปุ่ม「ยุบทั้งหมด」บนแถบด้านบนของแผงนำทาง",
+                    navigatorShowExpand: "แสดงปุ่ม「ขยายทั้งหมด」บนแถบด้านบนของแผงนำทาง",
+                    navigatorShowLock: "แสดงปุ่ม「ล็อกแผง」บนแถบด้านบนของแผงนำทาง",
                     showParentMarker: "แสดงขีดใต้ไอคอนแท็บหลักแม้ขณะยุบ",
                     parentMarkerScope: "ทำเครื่องหมายเฉพาะแท็บรากหรือทุกแท็บที่มีแท็บย่อย",
                     showCollapsedCount: "แสดงจำนวนแท็บในกิ่งบนแท็บหลักที่ยุบในแถบด้านข้าง",
@@ -1633,8 +2197,10 @@
                 },
                 navigator: {
                     enableTitle: "เปิดใช้แผงนำทางแผนผังแท็บ",
-                    window: "หน้าต่าง {n}",
-                    workspace: "พื้นที่ทำงาน {n}",
+                    showAiTitle: "แสดงปุ่มจัดกลุ่มด้วย AI",
+                    showCollapseTitle: "แสดงปุ่ม「ยุบทั้งหมด」",
+                    showExpandTitle: "แสดงปุ่ม「ขยายทั้งหมด」",
+                    showLockTitle: "แสดงปุ่ม「ล็อกแผง」",
                     empty: "ไม่มีแท็บหลัก",
                     lock: "ล็อกแผง",
                     unlock: "ปลดล็อกแผง",
@@ -1666,6 +2232,12 @@
                     blue: "สีน้ำเงิน",
                     green: "สีเขียว",
                     purple: "สีม่วง",
+                    red: "สีแดง",
+                    cyan: "สีฟ้าอมเขียว",
+                    pink: "สีชมพู",
+                    orange: "สีส้ม",
+                    indigo: "สีคราม",
+                    lime: "สีเขียวมะนาว",
                     gray: "สีเทา",
                 },
             },
@@ -1688,9 +2260,7 @@
                 virtualJumpTitle: "الانتقال إلى علامة التبويب المصدر",
                 modName: "شجرة التبويبات",
                 modDesc: "تنظيم شريط التبويبات العمودي كشجرة قابلة للطي مع التداخل التلقائي وخطوط الإرشاد والسحب والإفلات والمجموعات الافتراضية.",
-                settingsClose: "إغلاق",
                 sepTree: "المستويات والمجموعات",
-                sepUi: "عناصر التحكم والتنبيهات",
                 maxDepthTitle: "الحد الأقصى لمستويات التداخل",
                 optUnlimited: "بلا حد",
                 levelFmt: "المستوى {n}",
@@ -1706,6 +2276,10 @@
                     dblclickToggle: "في الشريط الجانبي الموسّع، انقر مرتين على عنوان اللسان الرئيسي أو بجواره. تكفي نقرة قرب الأيقونة.",
                     statusDot: "ينبّه اللسان المطوي عند تشغيل صوت أو حظر التشغيل التلقائي أو طلب الانتباه في لسان مخفي.",
                     navigatorEnabled: "أشر إلى أقصى يسار شريط الألسنة للتنقل بين الألسنة الرئيسية في النوافذ ومساحات العمل.",
+                    navigatorShowAi: "يعرض زر الذكاء الاصطناعي في الشريط العلوي للوحة.",
+                    navigatorShowCollapse: "يعرض زر «طي الكل» في الشريط العلوي للوحة.",
+                    navigatorShowExpand: "يعرض زر «توسيع الكل» في الشريط العلوي للوحة.",
+                    navigatorShowLock: "يعرض زر «تثبيت اللوحة» في الشريط العلوي للوحة.",
                     showParentMarker: "يعرض خطًا تحت أيقونة اللسان الرئيسي حتى عند طيّه.",
                     parentMarkerScope: "يميّز أصل كل شجرة أو كل لسان له ألسنة فرعية.",
                     showCollapsedCount: "يعرض عدد ألسنة الفرع على اللسان الرئيسي المطوي في الشريط الجانبي.",
@@ -1717,8 +2291,10 @@
                 },
                 navigator: {
                     enableTitle: "تفعيل لوحة التنقل في شجرة الألسنة",
-                    window: "النافذة {n}",
-                    workspace: "مساحة العمل {n}",
+                    showAiTitle: "إظهار زر التنظيم بالذكاء الاصطناعي",
+                    showCollapseTitle: "إظهار «طي الكل»",
+                    showExpandTitle: "إظهار «توسيع الكل»",
+                    showLockTitle: "إظهار «تثبيت اللوحة»",
                     empty: "لا توجد علامات تبويب أصلية",
                     lock: "تثبيت اللوحة",
                     unlock: "إلغاء تثبيت اللوحة",
@@ -1750,6 +2326,12 @@
                     blue: "أزرق",
                     green: "أخضر",
                     purple: "بنفسجي",
+                    red: "أحمر",
+                    cyan: "سماوي",
+                    pink: "وردي",
+                    orange: "برتقالي",
+                    indigo: "نيلي",
+                    lime: "ليموني",
                     gray: "رمادي",
                 },
             },
@@ -1772,9 +2354,7 @@
                 virtualJumpTitle: "رفتن به برگه مبدأ",
                 modName: "درخت برگه‌ها",
                 modDesc: "نوار عمودی برگه‌ها را به درختی تاشو با تودرتویی خودکار، خطوط راهنما، کشیدن و رها کردن و گروه‌های مجازی تبدیل می‌کند.",
-                settingsClose: "بستن",
                 sepTree: "سطح‌ها و گروه‌ها",
-                sepUi: "کنترل‌ها و اعلان‌ها",
                 maxDepthTitle: "حداکثر تعداد سطح‌ها",
                 optUnlimited: "بدون محدودیت",
                 levelFmt: "سطح {n}",
@@ -1790,6 +2370,10 @@
                     dblclickToggle: "در نوار کناریِ باز روی عنوان زبانهٔ والد یا کنارش دوبار کلیک کنید. کنار نماد یک کلیک کافی است.",
                     statusDot: "والدِ جمع‌شده پخش صدا، مسدود شدن پخش خودکار یا نیاز به توجه را در زبانه‌های پنهان نشان می‌دهد.",
                     navigatorEnabled: "نشانگر را به لبهٔ چپ نوار زبانه‌ها ببرید تا بین والدها در پنجره‌ها و فضاهای کاری جابه‌جا شوید.",
+                    navigatorShowAi: "دکمه هوش مصنوعی را در نوار بالای پنل نمایش می‌دهد.",
+                    navigatorShowCollapse: "دکمه «جمع کردن همه» را در نوار بالای پنل نمایش می‌دهد.",
+                    navigatorShowExpand: "دکمه «باز کردن همه» را در نوار بالای پنل نمایش می‌دهد.",
+                    navigatorShowLock: "دکمه «قفل کردن پنل» را در نوار بالای پنل نمایش می‌دهد.",
                     showParentMarker: "زیر نماد زبانهٔ والد خط می‌گذارد، حتی وقتی جمع شده است.",
                     parentMarkerScope: "ریشهٔ هر درخت یا همهٔ زبانه‌های دارای فرزند را علامت می‌زند.",
                     showCollapsedCount: "شمار زبانه‌های شاخه را روی والدِ جمع‌شده در نوار کناری نشان می‌دهد.",
@@ -1801,8 +2385,10 @@
                 },
                 navigator: {
                     enableTitle: "فعال کردن پنل پیمایش درخت زبانه‌ها",
-                    window: "پنجرهٔ {n}",
-                    workspace: "فضای کاری {n}",
+                    showAiTitle: "نمایش دکمه مرتب‌سازی هوشمند",
+                    showCollapseTitle: "نمایش «جمع کردن همه»",
+                    showExpandTitle: "نمایش «باز کردن همه»",
+                    showLockTitle: "نمایش «قفل کردن پنل»",
                     empty: "زبانهٔ اصلی وجود ندارد",
                     lock: "قفل کردن پنل",
                     unlock: "باز کردن قفل پنل",
@@ -1834,6 +2420,12 @@
                     blue: "آبی",
                     green: "سبز",
                     purple: "بنفش",
+                    red: "قرمز",
+                    cyan: "فیروزه‌ای",
+                    pink: "صورتی",
+                    orange: "نارنجی",
+                    indigo: "نیلی",
+                    lime: "لیمویی",
                     gray: "خاکستری",
                 },
             },
@@ -1856,9 +2448,7 @@
                 virtualJumpTitle: "עבור ללשונית המקור",
                 modName: "עץ לשוניות",
                 modDesc: "הופך את סרגל הצד האנכי לעץ לשוניות מתקפל עם קינון אוטומטי, קווי הנחיה, גרירה וקבוצות וירטואליות.",
-                settingsClose: "סגירה",
                 sepTree: "רמות וקבוצות",
-                sepUi: "פקדים והתראות",
                 maxDepthTitle: "מספר רמות מרבי",
                 optUnlimited: "ללא הגבלה",
                 levelFmt: "רמה {n}",
@@ -1874,6 +2464,10 @@
                     dblclickToggle: "בסרגל הצידי המורחב, לחצו פעמיים על כותרת לשונית האב או לידה. ליד הסמל מספיקה לחיצה אחת.",
                     statusDot: "לשונית מכווצת מציינת צליל, ניגון אוטומטי חסום או בקשת תשומת לב בלשוניות מוסתרות.",
                     navigatorEnabled: "הצביעו על הקצה השמאלי של סרגל הלשוניות כדי לעבור בין לשוניות אב בחלונות ובמרחבי עבודה.",
+                    navigatorShowAi: "מציג את כפתור ה-AI בסרגל העליון של החלונית.",
+                    navigatorShowCollapse: "מציג את כפתור «כווץ הכול» בסרגל העליון של החלונית.",
+                    navigatorShowExpand: "מציג את כפתור «הרחב הכול» בסרגל העליון של החלונית.",
+                    navigatorShowLock: "מציג את כפתור «נעילת החלונית» בסרגל העליון של החלונית.",
                     showParentMarker: "מציג קו מתחת לסמל לשונית האב גם כשהיא מכווצת.",
                     parentMarkerScope: "מסמן את שורש העץ או כל לשונית שיש תחתיה לשוניות.",
                     showCollapsedCount: "מציג את מספר הלשוניות בענף על לשונית האב המכווצת בסרגל הצידי.",
@@ -1885,8 +2479,10 @@
                 },
                 navigator: {
                     enableTitle: "הפעלת לוח הניווט בעץ הלשוניות",
-                    window: "חלון {n}",
-                    workspace: "סביבת עבודה {n}",
+                    showAiTitle: "הצג כפתור סידור AI",
+                    showCollapseTitle: "הצג «כווץ הכול»",
+                    showExpandTitle: "הצג «הרחב הכול»",
+                    showLockTitle: "הצג «נעילת החלונית»",
                     empty: "אין לשוניות אב",
                     lock: "נעילת החלונית",
                     unlock: "ביטול נעילת החלונית",
@@ -1918,6 +2514,12 @@
                     blue: "כחול",
                     green: "ירוק",
                     purple: "סגול",
+                    red: "אדום",
+                    cyan: "ציאן",
+                    pink: "ורוד",
+                    orange: "כתום",
+                    indigo: "אינדיגו",
+                    lime: "ליים",
                     gray: "אפור",
                 },
             },
@@ -1939,9 +2541,7 @@
                 virtualJumpTitle: "Přejít na zdrojový panel",
                 modName: "Strom panelů",
                 modDesc: "Promění svislou lištu na rozbalovací strom panelů s automatickým vnořováním, vodícími čarami a virtuálními skupinami.",
-                settingsClose: "Zavřít",
                 sepTree: "Úrovně a skupiny",
-                sepUi: "Ovládání a upozornění",
                 maxDepthTitle: "Maximální počet úrovní",
                 optUnlimited: "Bez omezení",
                 levelFmt: "Úroveň {n}",
@@ -1957,6 +2557,10 @@
                     dblclickToggle: "V rozbalené postranní liště dvakrát klikněte na název nadřazeného panelu nebo vedle něj. U ikony stačí jeden klik.",
                     statusDot: "Sbalený panel upozorní na zvuk, blokované automatické přehrávání nebo požadavek na pozornost u skrytých panelů.",
                     navigatorEnabled: "Najeďte na levý okraj lišty panelů pro přechod na nadřazené panely jiných oken a pracovních prostorů.",
+                    navigatorShowAi: "Zobrazí tlačítko AI v horní liště navigačního panelu.",
+                    navigatorShowCollapse: "Zobrazí tlačítko „Sbalit vše“ v horní liště navigačního panelu.",
+                    navigatorShowExpand: "Zobrazí tlačítko „Rozbalit vše“ v horní liště navigačního panelu.",
+                    navigatorShowLock: "Zobrazí tlačítko „Připnout panel“ v horní liště navigačního panelu.",
                     showParentMarker: "Zobrazí čárku pod ikonou nadřazeného panelu i po sbalení.",
                     parentMarkerScope: "Označí kořeny stromů nebo všechny panely s podřízenými.",
                     showCollapsedCount: "Na sbaleném panelu v postranní liště zobrazí počet panelů větve.",
@@ -1968,8 +2572,10 @@
                 },
                 navigator: {
                     enableTitle: "Povolit navigační panel stromu panelů",
-                    window: "Okno {n}",
-                    workspace: "Pracovní prostor {n}",
+                    showAiTitle: "Zobrazit tlačítko AI seskupení",
+                    showCollapseTitle: "Zobrazit „Sbalit vše“",
+                    showExpandTitle: "Zobrazit „Rozbalit vše“",
+                    showLockTitle: "Zobrazit „Připnout panel“",
                     empty: "Žádné nadřazené panely",
                     lock: "Připnout panel",
                     unlock: "Odepnout panel",
@@ -2001,6 +2607,12 @@
                     blue: "Modrá",
                     green: "Zelená",
                     purple: "Fialová",
+                    red: "Červená",
+                    cyan: "Azurová",
+                    pink: "Růžová",
+                    orange: "Oranžová",
+                    indigo: "Indigová",
+                    lime: "Limetková",
                     gray: "Šedá",
                 },
             },
@@ -2022,9 +2634,7 @@
                 virtualJumpTitle: "Prejsť na zdrojovú kartu",
                 modName: "Strom kariet",
                 modDesc: "Zmení zvislý bočný panel na zbaliteľný strom kariet s automatickým vnoreným zoskupovaním, vodiacimi čiarami a virtuálnymi skupinami.",
-                settingsClose: "Zavrieť",
                 sepTree: "Úrovne a skupiny",
-                sepUi: "Ovládanie a upozornenia",
                 maxDepthTitle: "Maximálny počet úrovní",
                 optUnlimited: "Bez obmedzenia",
                 levelFmt: "Úroveň {n}",
@@ -2040,6 +2650,10 @@
                     dblclickToggle: "V rozbalenom bočnom paneli dvakrát kliknite na názov nadradenej karty alebo vedľa neho. Pri ikone stačí jedno kliknutie.",
                     statusDot: "Zbalená karta upozorní na zvuk, blokované automatické prehrávanie alebo potrebu pozornosti v skrytých kartách.",
                     navigatorEnabled: "Prejdite kurzorom k ľavému okraju panela kariet a prepnite na nadradené karty iných okien a pracovných priestorov.",
+                    navigatorShowAi: "Zobrazí tlačidlo AI v hornom paneli navigácie.",
+                    navigatorShowCollapse: "Zobrazí tlačidlo „Zbaliť všetko“ v hornom paneli navigácie.",
+                    navigatorShowExpand: "Zobrazí tlačidlo „Rozbaliť všetko“ v hornom paneli navigácie.",
+                    navigatorShowLock: "Zobrazí tlačidlo „Pripnúť panel“ v hornom paneli navigácie.",
                     showParentMarker: "Zobrazí čiaru pod ikonou nadradenej karty aj po zbalení.",
                     parentMarkerScope: "Označí korene stromov alebo všetky karty s podradenými.",
                     showCollapsedCount: "Na zbalenej karte v bočnom paneli zobrazí počet kariet vetvy.",
@@ -2051,8 +2665,10 @@
                 },
                 navigator: {
                     enableTitle: "Zapnúť navigačný panel stromu kariet",
-                    window: "Okno {n}",
-                    workspace: "Pracovný priestor {n}",
+                    showAiTitle: "Zobraziť tlačidlo AI zoskupenia",
+                    showCollapseTitle: "Zobraziť „Zbaliť všetko“",
+                    showExpandTitle: "Zobraziť „Rozbaliť všetko“",
+                    showLockTitle: "Zobraziť „Pripnúť panel“",
                     empty: "Žiadne nadradené karty",
                     lock: "Pripnúť panel",
                     unlock: "Odopnúť panel",
@@ -2084,6 +2700,12 @@
                     blue: "Modrá",
                     green: "Zelená",
                     purple: "Fialová",
+                    red: "Červená",
+                    cyan: "Azúrová",
+                    pink: "Ružová",
+                    orange: "Oranžová",
+                    indigo: "Indigová",
+                    lime: "Limetková",
                     gray: "Sivá",
                 },
             },
@@ -2103,11 +2725,9 @@
                 sourceTab: "Forráslap",
                 virtualNotice: "A Lapfa által automatikusan létrehozott virtuális szülőlap; bezáródik, amint minden gyermeklap bezáródik vagy kikerül belőle",
                 virtualJumpTitle: "Ugrás a forráslapra",
-                modName: "Lapfa (Tabs Tree)",
+                modName: "Lapfa",
                 modDesc: "Összecsukható faszerkezetet ad a függőleges lapsávhoz automatikus beágyazással, segédvonalakkal és virtuális csoportokkal.",
-                settingsClose: "Bezárás",
                 sepTree: "Szintek és csoportok",
-                sepUi: "Vezérlés és értesítések",
                 maxDepthTitle: "Beágyazási szintek száma",
                 optUnlimited: "Korlátlan",
                 levelFmt: "{n}. szint",
@@ -2123,6 +2743,10 @@
                     dblclickToggle: "A kibontott oldalsávban kattintson duplán a szülőlap címére vagy mellé. Az ikonnál egy kattintás elég.",
                     statusDot: "Az összecsukott lap jelzi a rejtett lapok hangját, letiltott automatikus lejátszását vagy figyelemigényét.",
                     navigatorEnabled: "Mutasson a lapsáv bal szélére a különböző ablakok és munkaterületek szülőlapjainak eléréséhez.",
+                    navigatorShowAi: "Megjeleníti az AI gombot a navigációs panel felső sávján.",
+                    navigatorShowCollapse: "Megjeleníti az „Összes összecsukása” gombot a panel felső sávján.",
+                    navigatorShowExpand: "Megjeleníti az „Összes kibontása” gombot a panel felső sávján.",
+                    navigatorShowLock: "Megjeleníti a „Panel rögzítése” gombot a panel felső sávján.",
                     showParentMarker: "Vonalat mutat a szülőlap ikonja alatt, összecsukva is.",
                     parentMarkerScope: "A fa gyökerét vagy az összes szülőlapot jelöli.",
                     showCollapsedCount: "A faág lapszámát az oldalsáv összecsukott szülőlapján mutatja.",
@@ -2134,8 +2758,10 @@
                 },
                 navigator: {
                     enableTitle: "Lapfa navigációs paneljének bekapcsolása",
-                    window: "{n}. ablak",
-                    workspace: "{n}. munkaterület",
+                    showAiTitle: "AI rendszerező gomb megjelenítése",
+                    showCollapseTitle: "„Összes összecsukása” megjelenítése",
+                    showExpandTitle: "„Összes kibontása” megjelenítése",
+                    showLockTitle: "„Panel rögzítése” megjelenítése",
                     empty: "Nincsenek szülőlapok",
                     lock: "Panel rögzítése",
                     unlock: "Panel rögzítésének feloldása",
@@ -2167,6 +2793,12 @@
                     blue: "Kék",
                     green: "Zöld",
                     purple: "Lila",
+                    red: "Piros",
+                    cyan: "Cián",
+                    pink: "Rózsaszín",
+                    orange: "Narancs",
+                    indigo: "Indigó",
+                    lime: "Lime",
                     gray: "Szürke",
                 },
             },
@@ -2188,9 +2820,7 @@
                 virtualJumpTitle: "Mergi la fila sursă",
                 modName: "Arbore de file",
                 modDesc: "Transformă bara verticală într-un arbore pliabil cu imbricare automată, linii de ghidaj, tragere și grupuri virtuale.",
-                settingsClose: "Închide",
                 sepTree: "Niveluri și grupuri",
-                sepUi: "Comenzi și alerte",
                 maxDepthTitle: "Număr maxim de niveluri",
                 optUnlimited: "Fără limită",
                 levelFmt: "Nivelul {n}",
@@ -2206,6 +2836,10 @@
                     dblclickToggle: "În bara laterală extinsă, dă dublu clic pe titlul filei părinte sau lângă el. La pictogramă ajunge un clic.",
                     statusDot: "Fila restrânsă semnalează sunetul, redarea automată blocată sau atenția necesară în filele ascunse.",
                     navigatorEnabled: "Du cursorul la marginea stângă a barei de file pentru a accesa file părinte din alte ferestre și spații de lucru.",
+                    navigatorShowAi: "Afișează butonul AI în bara de sus a panoului.",
+                    navigatorShowCollapse: "Afișează butonul «Restrânge tot» în bara de sus a panoului.",
+                    navigatorShowExpand: "Afișează butonul «Extinde tot» în bara de sus a panoului.",
+                    navigatorShowLock: "Afișează butonul «Fixează panoul» în bara de sus a panoului.",
                     showParentMarker: "Afișează o linie sub pictograma filei părinte, inclusiv când e restrânsă.",
                     parentMarkerScope: "Marchează rădăcinile sau toate filele cu file secundare.",
                     showCollapsedCount: "Arată numărul de file din ramură pe fila părinte restrânsă din bara laterală.",
@@ -2217,8 +2851,10 @@
                 },
                 navigator: {
                     enableTitle: "Activează panoul de navigare în arborele filelor",
-                    window: "Fereastra {n}",
-                    workspace: "Spațiul de lucru {n}",
+                    showAiTitle: "Afișează butonul de organizare AI",
+                    showCollapseTitle: "Afișează «Restrânge tot»",
+                    showExpandTitle: "Afișează «Extinde tot»",
+                    showLockTitle: "Afișează «Fixează panoul»",
                     empty: "Nicio filă părinte",
                     lock: "Fixează panoul",
                     unlock: "Anulează fixarea panoului",
@@ -2250,6 +2886,12 @@
                     blue: "Albastru",
                     green: "Verde",
                     purple: "Mov",
+                    red: "Roșu",
+                    cyan: "Cyan",
+                    pink: "Roz",
+                    orange: "Portocaliu",
+                    indigo: "Indigo",
+                    lime: "Lime",
                     gray: "Gri",
                 },
             },
@@ -2271,9 +2913,7 @@
                 virtualJumpTitle: "Към изходния раздел",
                 modName: "Дърво на разделите",
                 modDesc: "Подрежда вертикалните раздели в сгъваемо дърво с автоматично влагане, водещи линии, влачене и виртуални групи.",
-                settingsClose: "Затваряне",
                 sepTree: "Нива и групи",
-                sepUi: "Управление и известия",
                 maxDepthTitle: "Максимален брой нива",
                 optUnlimited: "Без ограничение",
                 levelFmt: "Ниво {n}",
@@ -2289,6 +2929,10 @@
                     dblclickToggle: "В разгънатата странична лента щракнете двукратно върху заглавието на главния раздел или до него. До иконата стига едно щракване.",
                     statusDot: "Свитият раздел показва звук, блокирано автоматично възпроизвеждане или нужда от внимание в скрити раздели.",
                     navigatorEnabled: "Посочете левия край на лентата с раздели за достъп до главните раздели в различни прозорци и работни пространства.",
+                    navigatorShowAi: "Показва бутона за ИИ в горната лента на панела.",
+                    navigatorShowCollapse: "Показва бутона „Свиване на всички“ в горната лента на панела.",
+                    navigatorShowExpand: "Показва бутона „Разгъване на всички“ в горната лента на панела.",
+                    navigatorShowLock: "Показва бутона „Закрепване на панела“ в горната лента на панела.",
                     showParentMarker: "Показва черта под иконата на главния раздел дори при свито дърво.",
                     parentMarkerScope: "Маркира корените или всички раздели с подчинени раздели.",
                     showCollapsedCount: "Показва броя в клона върху свития главен раздел в страничната лента.",
@@ -2300,8 +2944,10 @@
                 },
                 navigator: {
                     enableTitle: "Включване на панела за навигация в дървото на разделите",
-                    window: "Прозорец {n}",
-                    workspace: "Работно пространство {n}",
+                    showAiTitle: "Показване на бутона за ИИ",
+                    showCollapseTitle: "Показване на „Свиване на всички“",
+                    showExpandTitle: "Показване на „Разгъване на всички“",
+                    showLockTitle: "Показване на „Закрепване на панела“",
                     empty: "Няма главни раздели",
                     lock: "Закрепване на панела",
                     unlock: "Откачане на панела",
@@ -2333,6 +2979,12 @@
                     blue: "Син",
                     green: "Зелен",
                     purple: "Лилав",
+                    red: "Червен",
+                    cyan: "Циан",
+                    pink: "Розов",
+                    orange: "Оранжев",
+                    indigo: "Индиго",
+                    lime: "Лайм",
                     gray: "Сив",
                 },
             },
@@ -2352,11 +3004,9 @@
                 sourceTab: "Kildefane",
                 virtualNotice: "Virtuel overordnet fane oprettet automatisk af Fanetræ; lukkes automatisk, når alle underfaner lukkes eller flyttes ud",
                 virtualJumpTitle: "Gå til kildefane",
-                modName: "Fanetræ (Tabs Tree)",
+                modName: "Fanetræ",
                 modDesc: "Giver Zen lodrette faner i en foldbar træstruktur med automatisk indlejring, hjælpelinjer og virtuelle grupper.",
-                settingsClose: "Luk",
                 sepTree: "Niveauer og grupper",
-                sepUi: "Betjening og meddelelser",
                 maxDepthTitle: "Maksimalt antal niveauer",
                 optUnlimited: "Ubegrænset",
                 levelFmt: "Niveau {n}",
@@ -2372,6 +3022,10 @@
                     dblclickToggle: "Dobbeltklik på eller ved siden af titlen i den udvidede sidebjælke. Ved ikonet er ét klik nok.",
                     statusDot: "Et sammenfoldet faneblad varsler om lyd, blokeret autoplay eller behov for opmærksomhed i skjulte faneblade.",
                     navigatorEnabled: "Peg på venstre kant af fanebjælken for at nå overordnede faneblade på tværs af vinduer og arbejdsrum.",
+                    navigatorShowAi: "Viser AI-knappen i navigationspanelets øverste bjælke.",
+                    navigatorShowCollapse: "Viser knappen “Fold alle sammen” i navigationspanelets øverste bjælke.",
+                    navigatorShowExpand: "Viser knappen “Fold alle ud” i navigationspanelets øverste bjælke.",
+                    navigatorShowLock: "Viser knappen “Lås panelet” i navigationspanelets øverste bjælke.",
                     showParentMarker: "Viser en streg under ikonet, også når træet er foldet sammen.",
                     parentMarkerScope: "Markerer træernes top eller alle faneblade med underordnede.",
                     showCollapsedCount: "Viser grenens antal på det sammenfoldede faneblad i sidebjælken.",
@@ -2383,8 +3037,10 @@
                 },
                 navigator: {
                     enableTitle: "Aktivér navigationspanelet til fanetræet",
-                    window: "Vindue {n}",
-                    workspace: "Arbejdsområde {n}",
+                    showAiTitle: "Vis AI-organiseringsknap",
+                    showCollapseTitle: "Vis “Fold alle sammen”",
+                    showExpandTitle: "Vis “Fold alle ud”",
+                    showLockTitle: "Vis “Lås panelet”",
                     empty: "Ingen overordnede faneblade",
                     lock: "Lås panelet",
                     unlock: "Lås panelet op",
@@ -2416,6 +3072,12 @@
                     blue: "Blå",
                     green: "Grøn",
                     purple: "Lilla",
+                    red: "Rød",
+                    cyan: "Cyan",
+                    pink: "Lyserød",
+                    orange: "Orange",
+                    indigo: "Indigo",
+                    lime: "Lime",
                     gray: "Grå",
                 },
             },
@@ -2435,11 +3097,9 @@
                 sourceTab: "Källflik",
                 virtualNotice: "Virtuell överordnad flik skapad automatiskt av Flikträd; stängs automatiskt när alla underflikar stängts eller flyttats ut",
                 virtualJumpTitle: "Gå till källflik",
-                modName: "Flikträd (Tabs Tree)",
+                modName: "Flikträd",
                 modDesc: "Gör om Zens vertikala sidofält till ett hopfällbart flikträd med automatisk nästling, stödlinjer och virtuella grupper.",
-                settingsClose: "Stäng",
                 sepTree: "Nivåer och grupper",
-                sepUi: "Kontroller och aviseringar",
                 maxDepthTitle: "Maximalt antal nivåer",
                 optUnlimited: "Obegränsat",
                 levelFmt: "Nivå {n}",
@@ -2455,6 +3115,10 @@
                     dblclickToggle: "Dubbelklicka på eller bredvid titeln i det utfällda sidofältet. Vid ikonen räcker ett klick.",
                     statusDot: "En hopfälld flik aviserar om ljud, blockerad automatisk uppspelning eller behov av uppmärksamhet i dolda flikar.",
                     navigatorEnabled: "Peka längst till vänster i flikfältet för att nå överordnade flikar i andra fönster och arbetsytor.",
+                    navigatorShowAi: "Visar AI-knappen i navigeringspanelens övre fält.",
+                    navigatorShowCollapse: "Visar knappen ”Fäll ihop alla” i navigeringspanelens övre fält.",
+                    navigatorShowExpand: "Visar knappen ”Fäll ut alla” i navigeringspanelens övre fält.",
+                    navigatorShowLock: "Visar knappen ”Lås panelen” i navigeringspanelens övre fält.",
                     showParentMarker: "Visar ett streck under ikonen, även när trädet är hopfällt.",
                     parentMarkerScope: "Markerar rötterna eller alla flikar med underordnade flikar.",
                     showCollapsedCount: "Visar grenens antal på den hopfällda fliken i sidofältet.",
@@ -2466,8 +3130,10 @@
                 },
                 navigator: {
                     enableTitle: "Aktivera navigeringspanelen för flikträdet",
-                    window: "Fönster {n}",
-                    workspace: "Arbetsyta {n}",
+                    showAiTitle: "Visa AI-organiseringsknapp",
+                    showCollapseTitle: "Visa ”Fäll ihop alla”",
+                    showExpandTitle: "Visa ”Fäll ut alla”",
+                    showLockTitle: "Visa ”Lås panelen”",
                     empty: "Inga överordnade flikar",
                     lock: "Lås panelen",
                     unlock: "Lås upp panelen",
@@ -2499,6 +3165,12 @@
                     blue: "Blå",
                     green: "Grön",
                     purple: "Lila",
+                    red: "Röd",
+                    cyan: "Cyan",
+                    pink: "Rosa",
+                    orange: "Orange",
+                    indigo: "Indigo",
+                    lime: "Lime",
                     gray: "Grå",
                 },
             },
@@ -2518,11 +3190,9 @@
                 sourceTab: "Kildefane",
                 virtualNotice: "Virtuell overordnet fane opprettet automatisk av Fanetre; lukkes automatisk når alle underfaner er lukket eller flyttet ut",
                 virtualJumpTitle: "Gå til kildefanen",
-                modName: "Fanetre (Tabs Tree)",
+                modName: "Fanetre",
                 modDesc: "Organiserer vertikale faner i et sammenleggbart tre med automatisk nøsting, støttelinjer og virtuelle grupper.",
-                settingsClose: "Lukk",
                 sepTree: "Nivåer og grupper",
-                sepUi: "Betjening og varsler",
                 maxDepthTitle: "Maksimalt antall nivåer",
                 optUnlimited: "Ubegrenset",
                 levelFmt: "Nivå {n}",
@@ -2538,6 +3208,10 @@
                     dblclickToggle: "Dobbeltklikk på eller ved siden av tittelen i den utvidede sidestolpen. Ved ikonet holder ett klikk.",
                     statusDot: "En sammenfoldet fane varsler om lyd, blokkert autoavspilling eller behov for oppmerksomhet i skjulte faner.",
                     navigatorEnabled: "Pek på venstre kant av fanelinjen for å nå overordnede faner i andre vinduer og arbeidsområder.",
+                    navigatorShowAi: "Viser AI-knappen i topplinjen til navigasjonspanelet.",
+                    navigatorShowCollapse: "Viser knappen «Fold sammen alle» i topplinjen til navigasjonspanelet.",
+                    navigatorShowExpand: "Viser knappen «Utvid alle» i topplinjen til navigasjonspanelet.",
+                    navigatorShowLock: "Viser knappen «Lås panelet» i topplinjen til navigasjonspanelet.",
                     showParentMarker: "Viser en strek under ikonet, også når treet er foldet sammen.",
                     parentMarkerScope: "Markerer røttene eller alle faner med underordnede faner.",
                     showCollapsedCount: "Viser antall faner i grenen på den sammenfoldede fanen i sidestolpen.",
@@ -2549,8 +3223,10 @@
                 },
                 navigator: {
                     enableTitle: "Aktiver navigasjonspanelet for fanetreet",
-                    window: "Vindu {n}",
-                    workspace: "Arbeidsområde {n}",
+                    showAiTitle: "Vis AI-organiseringsknapp",
+                    showCollapseTitle: "Vis «Fold sammen alle»",
+                    showExpandTitle: "Vis «Utvid alle»",
+                    showLockTitle: "Vis «Lås panelet»",
                     empty: "Ingen overordnede faner",
                     lock: "Lås panelet",
                     unlock: "Lås opp panelet",
@@ -2582,6 +3258,12 @@
                     blue: "Blå",
                     green: "Grønn",
                     purple: "Lilla",
+                    red: "Rød",
+                    cyan: "Cyan",
+                    pink: "Rosa",
+                    orange: "Oransje",
+                    indigo: "Indigo",
+                    lime: "Lime",
                     gray: "Grå",
                 },
             },
@@ -2601,11 +3283,9 @@
                 sourceTab: "Kjeldefane",
                 virtualNotice: "Virtuell foreldrefane laga automatisk av Fanetre; blir lukka automatisk når alle underfaner er lukka eller flytta ut",
                 virtualJumpTitle: "Gå til kjeldefana",
-                modName: "Fanetre (Tabs Tree)",
+                modName: "Fanetre",
                 modDesc: "Organiserer loddrette faner i eit samanleggbart tre med automatisk nøsting, hjelpelinjer og virtuelle grupper.",
-                settingsClose: "Lukk",
                 sepTree: "Nivå og grupper",
-                sepUi: "Betening og varsel",
                 maxDepthTitle: "Høgste tal på nivå",
                 optUnlimited: "Uavgrensa",
                 levelFmt: "Nivå {n}",
@@ -2621,6 +3301,10 @@
                     dblclickToggle: "Dobbeltklikk på eller ved sida av tittelen i den utvida sidestolpen. Ved ikonet held eitt klikk.",
                     statusDot: "Ei samanrulla fane varslar om lyd, blokkert autoavspeling eller behov for merksemd i skjulte faner.",
                     navigatorEnabled: "Peik på venstre kant av fanelinja for å nå overordna faner i andre vindauge og arbeidsområde.",
+                    navigatorShowAi: "Viser AI-knappen i topplina til navigasjonspanelet.",
+                    navigatorShowCollapse: "Viser knappen «Fald saman alle» i topplina til navigasjonspanelet.",
+                    navigatorShowExpand: "Viser knappen «Utvid alle» i topplina til navigasjonspanelet.",
+                    navigatorShowLock: "Viser knappen «Lås panelet» i topplina til navigasjonspanelet.",
                     showParentMarker: "Viser ein strek under ikonet, også når treet er falda saman.",
                     parentMarkerScope: "Merkjer røtene eller alle faner med underordna faner.",
                     showCollapsedCount: "Viser talet på faner i greina på den samanrulla fana i sidestolpen.",
@@ -2632,8 +3316,10 @@
                 },
                 navigator: {
                     enableTitle: "Slå på navigasjonspanelet for fanetreet",
-                    window: "Vindauge {n}",
-                    workspace: "Arbeidsområde {n}",
+                    showAiTitle: "Vis AI-organiseringsknapp",
+                    showCollapseTitle: "Vis «Fald saman alle»",
+                    showExpandTitle: "Vis «Utvid alle»",
+                    showLockTitle: "Vis «Lås panelet»",
                     empty: "Ingen overordna faner",
                     lock: "Lås panelet",
                     unlock: "Lås opp panelet",
@@ -2665,6 +3351,12 @@
                     blue: "Blå",
                     green: "Grøn",
                     purple: "Lilla",
+                    red: "Raud",
+                    cyan: "Cyan",
+                    pink: "Rosa",
+                    orange: "Oransje",
+                    indigo: "Indigo",
+                    lime: "Lime",
                     gray: "Grå",
                 },
             },
@@ -2686,9 +3378,7 @@
                 virtualJumpTitle: "Siirry lähdevälilehteen",
                 modName: "Välilehtipuu",
                 modDesc: "Muuntaa pystypalkin kutistettavaksi välilehtipuuksi automaattisella sisentämisellä, apuviivoilla ja virtuaaliryhmillä.",
-                settingsClose: "Sulje",
                 sepTree: "Tasot ja ryhmät",
-                sepUi: "Toiminnot ja ilmoitukset",
                 maxDepthTitle: "Tasojen enimmäismäärä",
                 optUnlimited: "Rajoittamaton",
                 levelFmt: "Taso {n}",
@@ -2704,6 +3394,10 @@
                     dblclickToggle: "Kaksoisnapsauta laajennetussa sivupalkissa ylävälilehden otsikkoa tai sen vierestä. Kuvakkeen kohdalla riittää yksi napsautus.",
                     statusDot: "Supistettu välilehti ilmoittaa piilotettujen välilehtien äänestä, estetystä automaattisesta toistosta tai huomiotarpeesta.",
                     navigatorEnabled: "Osoita välilehtipalkin vasenta reunaa siirtyäksesi eri ikkunoiden ja työtilojen ylävälilehdille.",
+                    navigatorShowAi: "Näyttää tekoälypainikkeen navigointipaneelin yläpalkissa.",
+                    navigatorShowCollapse: "Näyttää ”Pienennä kaikki” -painikkeen paneelin yläpalkissa.",
+                    navigatorShowExpand: "Näyttää ”Laajenna kaikki” -painikkeen paneelin yläpalkissa.",
+                    navigatorShowLock: "Näyttää ”Lukitse paneeli” -painikkeen paneelin yläpalkissa.",
                     showParentMarker: "Näyttää viivan ylävälilehden kuvakkeen alla myös supistettuna.",
                     parentMarkerScope: "Merkitsee puun juuren tai kaikki välilehdet, joilla on alavälilehtiä.",
                     showCollapsedCount: "Näyttää haaran välilehtien määrän sivupalkin supistetussa ylävälilehdessä.",
@@ -2715,8 +3409,10 @@
                 },
                 navigator: {
                     enableTitle: "Ota välilehtipuun navigointipaneeli käyttöön",
-                    window: "Ikkuna {n}",
-                    workspace: "Työtila {n}",
+                    showAiTitle: "Näytä tekoälyjärjestelypainike",
+                    showCollapseTitle: "Näytä ”Pienennä kaikki”",
+                    showExpandTitle: "Näytä ”Laajenna kaikki”",
+                    showLockTitle: "Näytä ”Lukitse paneeli”",
                     empty: "Ei ylemmän tason välilehtiä",
                     lock: "Lukitse paneeli",
                     unlock: "Avaa paneelin lukitus",
@@ -2748,6 +3444,12 @@
                     blue: "Sininen",
                     green: "Vihreä",
                     purple: "Violetti",
+                    red: "Punainen",
+                    cyan: "Syaani",
+                    pink: "Vaaleanpunainen",
+                    orange: "Oranssi",
+                    indigo: "Indigo",
+                    lime: "Limetti",
                     gray: "Harmaa",
                 },
             },
@@ -2767,11 +3469,9 @@
                 sourceTab: "Lähtekaart",
                 virtualNotice: "Kaardipuu loodud virtuaalne ülemkaart; suletakse automaatselt, kui kõik alamkaardid on suletud või välja tõstetud",
                 virtualJumpTitle: "Mine lähtekaardile",
-                modName: "Kaardipuu (Tabs Tree)",
+                modName: "Kaardipuu",
                 modDesc: "Kujundab vertikaalse kaardiriba ahendatavaks puuks automaatse pesastamise, abijoonte ja virtuaalsete rühmadega.",
-                settingsClose: "Sulge",
                 sepTree: "Tasemed ja rühmad",
-                sepUi: "Juhtimine ja teavitused",
                 maxDepthTitle: "Tasemeid kõige rohkem",
                 optUnlimited: "Piiramata",
                 levelFmt: "Tase {n}",
@@ -2787,6 +3487,10 @@
                     dblclickToggle: "Laiendatud külgribal topeltklõpsa ülemkaardi pealkirjal või selle kõrval. Ikooni juures piisab ühest klõpsust.",
                     statusDot: "Ahendatud kaart annab märku peidetud kaardi helist, blokeeritud automaatesitusest või tähelepanuvajadusest.",
                     navigatorEnabled: "Vii kursor kaardiriba vasakusse serva, et jõuda eri akende ja tööruumide ülemkaartidele.",
+                    navigatorShowAi: "Kuvab navigeerimispaneeli ülaribal AI nupu.",
+                    navigatorShowCollapse: "Kuvab navigeerimispaneeli ülaribal nupu „Ahenda kõik”.",
+                    navigatorShowExpand: "Kuvab navigeerimispaneeli ülaribal nupu „Laienda kõik”.",
+                    navigatorShowLock: "Kuvab navigeerimispaneeli ülaribal nupu „Lukusta paneel”.",
                     showParentMarker: "Kuvab ülemkaardi ikooni all joone ka ahendatud puul.",
                     parentMarkerScope: "Märgistab puu juurkaardi või kõik alamkaartidega kaardid.",
                     showCollapsedCount: "Kuvab külgribal ahendatud ülemkaardil haru kaartide arvu.",
@@ -2798,8 +3502,10 @@
                 },
                 navigator: {
                     enableTitle: "Luba vahelehepuu navigeerimispaneel",
-                    window: "Aken {n}",
-                    workspace: "Tööruum {n}",
+                    showAiTitle: "Kuva AI korrastamise nupp",
+                    showCollapseTitle: "Kuva „Ahenda kõik”",
+                    showExpandTitle: "Kuva „Laienda kõik”",
+                    showLockTitle: "Kuva „Lukusta paneel”",
                     empty: "Ülemkaarte pole",
                     lock: "Lukusta paneel",
                     unlock: "Ava paneeli lukustus",
@@ -2831,6 +3537,12 @@
                     blue: "Sinine",
                     green: "Roheline",
                     purple: "Lilla",
+                    red: "Punane",
+                    cyan: "Tsüaan",
+                    pink: "Roosa",
+                    orange: "Oranž",
+                    indigo: "Indigo",
+                    lime: "Laim",
                     gray: "Hall",
                 },
             },
@@ -2852,9 +3564,7 @@
                 virtualJumpTitle: "Eiti į šaltinio kortelę",
                 modName: "Kortelių medis",
                 modDesc: "Paverčia vertikalią kortelių juostą sutraukiamu medžiu su automatiniu grupavimu, gairėmis ir virtualiomis grupėmis.",
-                settingsClose: "Užverti",
                 sepTree: "Lygiai ir grupės",
-                sepUi: "Valdymas ir pranešimai",
                 maxDepthTitle: "Didžiausias lygių skaičius",
                 optUnlimited: "Neribotai",
                 levelFmt: "{n} lygis",
@@ -2870,6 +3580,10 @@
                     dblclickToggle: "Išskleistoje šoninėje juostoje dukart spustelėkite kortelės pavadinimą arba šalia jo. Prie piktogramos pakanka vieno spustelėjimo.",
                     statusDot: "Suskleista kortelė praneša apie garsą, užblokuotą automatinį atkūrimą ar paslėptą kortelę, kuriai reikia dėmesio.",
                     navigatorEnabled: "Nukreipkite žymeklį į kairįjį kortelių juostos kraštą, kad pasiektumėte pagrindines korteles kituose languose ir darbo srityse.",
+                    navigatorShowAi: "Rodo DI mygtuką naršymo skydelio viršutinėje juostoje.",
+                    navigatorShowCollapse: "Rodo mygtuką „Sutraukti visus“ skydelio viršutinėje juostoje.",
+                    navigatorShowExpand: "Rodo mygtuką „Išskleisti visus“ skydelio viršutinėje juostoje.",
+                    navigatorShowLock: "Rodo mygtuką „Užrakinti skydelį“ skydelio viršutinėje juostoje.",
                     showParentMarker: "Rodo brūkšnį po pagrindinės kortelės piktograma ir suskleidus medį.",
                     parentMarkerScope: "Žymi šaknis arba visas korteles su antrinėmis kortelėmis.",
                     showCollapsedCount: "Rodo šakos kortelių skaičių ant suskleistos kortelės šoninėje juostoje.",
@@ -2881,8 +3595,10 @@
                 },
                 navigator: {
                     enableTitle: "Įjungti kortelių medžio naršymo skydelį",
-                    window: "Langas {n}",
-                    workspace: "Darbo sritis {n}",
+                    showAiTitle: "Rodyti DI tvarkymo mygtuką",
+                    showCollapseTitle: "Rodyti „Sutraukti visus“",
+                    showExpandTitle: "Rodyti „Išskleisti visus“",
+                    showLockTitle: "Rodyti „Užrakinti skydelį“",
                     empty: "Nėra pagrindinių kortelių",
                     lock: "Užrakinti skydelį",
                     unlock: "Atrakinti skydelį",
@@ -2914,6 +3630,12 @@
                     blue: "Mėlyna",
                     green: "Žalia",
                     purple: "Violetinė",
+                    red: "Raudona",
+                    cyan: "Žydra",
+                    pink: "Rožinė",
+                    orange: "Oranžinė",
+                    indigo: "Indigo",
+                    lime: "Laimo",
                     gray: "Pilka",
                 },
             },
@@ -2935,9 +3657,7 @@
                 virtualJumpTitle: "Μετάβαση στην καρτέλα προέλευσης",
                 modName: "Δέντρο Καρτελών",
                 modDesc: "Μετατρέπει την κατακόρυφη μπάρα σε αναδιπλούμενο δέντρο καρτελών με αυτόματη ένθεση, γραμμές οδηγού και εικονικές ομάδες.",
-                settingsClose: "Κλείσιμο",
                 sepTree: "Επίπεδα και ομάδες",
-                sepUi: "Χειρισμός και ειδοποιήσεις",
                 maxDepthTitle: "Μέγιστος αριθμός επιπέδων",
                 optUnlimited: "Χωρίς όριο",
                 levelFmt: "Επίπεδο {n}",
@@ -2953,6 +3673,10 @@
                     dblclickToggle: "Στην ανεπτυγμένη πλαϊνή γραμμή, κάντε διπλό κλικ στον τίτλο της γονικής καρτέλας ή δίπλα του. Στο εικονίδιο αρκεί ένα κλικ.",
                     statusDot: "Η συμπτυγμένη καρτέλα ειδοποιεί για ήχο, αποκλεισμό αυτόματης αναπαραγωγής ή ανάγκη προσοχής σε κρυφές καρτέλες.",
                     navigatorEnabled: "Δείξτε το αριστερό άκρο της γραμμής καρτελών για πρόσβαση σε γονικές καρτέλες άλλων παραθύρων και χώρων εργασίας.",
+                    navigatorShowAi: "Εμφανίζει το κουμπί AI στην επάνω μπάρα του πίνακα πλοήγησης.",
+                    navigatorShowCollapse: "Εμφανίζει το κουμπί «Σύμπτυξη όλων» στην επάνω μπάρα του πίνακα.",
+                    navigatorShowExpand: "Εμφανίζει το κουμπί «Ανάπτυξη όλων» στην επάνω μπάρα του πίνακα.",
+                    navigatorShowLock: "Εμφανίζει το κουμπί «Κλείδωμα πίνακα» στην επάνω μπάρα του πίνακα.",
                     showParentMarker: "Εμφανίζει γραμμή κάτω από το γονικό εικονίδιο και όταν το δέντρο είναι συμπτυγμένο.",
                     parentMarkerScope: "Επισημαίνει τις ρίζες ή όλες τις καρτέλες με θυγατρικές.",
                     showCollapsedCount: "Δείχνει το σύνολο του κλάδου στη συμπτυγμένη γονική καρτέλα της πλαϊνής γραμμής.",
@@ -2964,8 +3688,10 @@
                 },
                 navigator: {
                     enableTitle: "Ενεργοποίηση πίνακα πλοήγησης στο δέντρο καρτελών",
-                    window: "Παράθυρο {n}",
-                    workspace: "Χώρος εργασίας {n}",
+                    showAiTitle: "Εμφάνιση κουμπιού οργάνωσης AI",
+                    showCollapseTitle: "Εμφάνιση «Σύμπτυξη όλων»",
+                    showExpandTitle: "Εμφάνιση «Ανάπτυξη όλων»",
+                    showLockTitle: "Εμφάνιση «Κλείδωμα πίνακα»",
                     empty: "Δεν υπάρχουν γονικές καρτέλες",
                     lock: "Κλείδωμα πίνακα",
                     unlock: "Ξεκλείδωμα πίνακα",
@@ -2997,6 +3723,12 @@
                     blue: "Μπλε",
                     green: "Πράσινο",
                     purple: "Μωβ",
+                    red: "Κόκκινο",
+                    cyan: "Κυανό",
+                    pink: "Ροζ",
+                    orange: "Πορτοκαλί",
+                    indigo: "Λουλακί",
+                    lime: "Λαχανί",
                     gray: "Γκρι",
                 },
             },
@@ -3018,9 +3750,7 @@
                 virtualJumpTitle: "Ves a la pestanya d’origen",
                 modName: "Arbre de pestanyes",
                 modDesc: "Organitza la barra vertical en un arbre plegable amb niuament automàtic, línies guia, arrossegament i grups virtuals.",
-                settingsClose: "Tanca",
                 sepTree: "Nivells i grups",
-                sepUi: "Controls i avisos",
                 maxDepthTitle: "Nombre màxim de nivells",
                 optUnlimited: "Sense límit",
                 levelFmt: "Nivell {n}",
@@ -3036,6 +3766,10 @@
                     dblclickToggle: "Amb la barra lateral desplegada, fes doble clic al títol de la pestanya pare o al costat. A la icona n’hi ha prou amb un clic.",
                     statusDot: "La pestanya plegada avisa de so, reproducció automàtica blocada o atenció pendent en pestanyes ocultes.",
                     navigatorEnabled: "Situa el punter a l’extrem esquerre de la barra de pestanyes per accedir a les pestanyes pare d’altres finestres i espais.",
+                    navigatorShowAi: "Mostra el botó d’IA a la barra superior del tauler.",
+                    navigatorShowCollapse: "Mostra el botó «Replega-ho tot» a la barra superior del tauler.",
+                    navigatorShowExpand: "Mostra el botó «Desplega-ho tot» a la barra superior del tauler.",
+                    navigatorShowLock: "Mostra el botó «Bloqueja el tauler» a la barra superior del tauler.",
                     showParentMarker: "Mostra una ratlla sota la icona de la pestanya pare, fins i tot plegada.",
                     parentMarkerScope: "Marca les arrels o totes les pestanyes amb filles.",
                     showCollapsedCount: "Mostra el total de la branca a la pestanya pare plegada de la barra lateral.",
@@ -3047,8 +3781,10 @@
                 },
                 navigator: {
                     enableTitle: "Activa el tauler de navegació per l’arbre de pestanyes",
-                    window: "Finestra {n}",
-                    workspace: "Espai de treball {n}",
+                    showAiTitle: "Mostra el botó d’organització IA",
+                    showCollapseTitle: "Mostra «Replega-ho tot»",
+                    showExpandTitle: "Mostra «Desplega-ho tot»",
+                    showLockTitle: "Mostra «Bloqueja el tauler»",
                     empty: "No hi ha pestanyes pare",
                     lock: "Bloqueja el tauler",
                     unlock: "Desbloqueja el tauler",
@@ -3080,6 +3816,12 @@
                     blue: "Blau",
                     green: "Verd",
                     purple: "Morat",
+                    red: "Vermell",
+                    cyan: "Cian",
+                    pink: "Rosa",
+                    orange: "Taronja",
+                    indigo: "Indi",
+                    lime: "Llima",
                     gray: "Gris",
                 },
             },
@@ -3101,9 +3843,7 @@
                 virtualJumpTitle: "Joan jatorrizko fitxara",
                 modName: "Fitxen Zuhaitza",
                 modDesc: "Alboko barra bertikala zuhaitz tolesgarri bihurtzen du habiaratze automatikoarekin, gida-marrekin eta talde birtualekin.",
-                settingsClose: "Itxi",
                 sepTree: "Mailak eta taldeak",
-                sepUi: "Kontrolak eta abisuak",
                 maxDepthTitle: "Gehieneko maila kopurua",
                 optUnlimited: "Mugarik gabe",
                 levelFmt: "{n}. maila",
@@ -3119,6 +3859,10 @@
                     dblclickToggle: "Alboko barra zabalduta, egin klik bikoitza fitxa nagusiaren izenburuan edo alboan. Ikonoaren inguruan, klik bat nahikoa da.",
                     statusDot: "Tolestutako fitxak ezkutuko fitxetako soinua, erreprodukzio automatikoaren blokeoa edo arreta-eskaera adierazten ditu.",
                     navigatorEnabled: "Eraman erakuslea fitxa-barraren ezkerreko ertzera beste leiho eta lan-eremuetako fitxa nagusietara joateko.",
+                    navigatorShowAi: "AA botoia erakusten du nabigazio-panelaren goiko barran.",
+                    navigatorShowCollapse: "«Tolestu denak» botoia erakusten du goiko barran.",
+                    navigatorShowExpand: "«Zabaldu denak» botoia erakusten du goiko barran.",
+                    navigatorShowLock: "«Blokeatu panela» botoia erakusten du goiko barran.",
                     showParentMarker: "Fitxa nagusiaren ikonopean marra erakusten du, tolestuta ere.",
                     parentMarkerScope: "Sustraiak edo azpifitxak dituzten fitxak markatzen ditu.",
                     showCollapsedCount: "Adarreko fitxa kopurua erakusten du alboko barrako fitxa nagusi tolestuan.",
@@ -3130,8 +3874,10 @@
                 },
                 navigator: {
                     enableTitle: "Gaitu fitxen zuhaitzean nabigatzeko panela",
-                    window: "{n}. leihoa",
-                    workspace: "{n}. laneko area",
+                    showAiTitle: "Erakutsi AA bidez antolatzeko botoia",
+                    showCollapseTitle: "Erakutsi «Tolestu denak»",
+                    showExpandTitle: "Erakutsi «Zabaldu denak»",
+                    showLockTitle: "Erakutsi «Blokeatu panela»",
                     empty: "Ez dago fitxa nagusirik",
                     lock: "Blokeatu panela",
                     unlock: "Desblokeatu panela",
@@ -3163,6 +3909,12 @@
                     blue: "Urdina",
                     green: "Berdea",
                     purple: "Morea",
+                    red: "Gorria",
+                    cyan: "Ziana",
+                    pink: "Arrosa",
+                    orange: "Laranja",
+                    indigo: "Indigoa",
+                    lime: "Lima",
                     gray: "Grisa",
                 },
             },
@@ -3184,9 +3936,7 @@
                 virtualJumpTitle: "Idi na izvornu karticu",
                 modName: "Stablo kartica",
                 modDesc: "Pretvara vertikalnu traku kartica u stablo s automatskim ugniježđivanjem, vodilicama, prevlačenjem i virtuelnim grupama.",
-                settingsClose: "Zatvori",
                 sepTree: "Nivoi i grupe",
-                sepUi: "Kontrole i obavijesti",
                 maxDepthTitle: "Najveći broj nivoa",
                 optUnlimited: "Bez ograničenja",
                 levelFmt: "Nivo {n}",
@@ -3202,6 +3952,10 @@
                     dblclickToggle: "U proširenoj bočnoj traci dvaput kliknite na naslov nadređene kartice ili pored njega. Kod ikone je dovoljan jedan klik.",
                     statusDot: "Sažeta kartica javlja zvuk, blokiranu automatsku reprodukciju ili potrebu za pažnjom u skrivenim karticama.",
                     navigatorEnabled: "Pomjerite pokazivač na lijevi rub trake kartica za pristup nadređenim karticama iz drugih prozora i radnih prostora.",
+                    navigatorShowAi: "Prikazuje AI dugme na gornjoj traci navigacijskog panela.",
+                    navigatorShowCollapse: "Prikazuje dugme „Skupi sve“ na gornjoj traci panela.",
+                    navigatorShowExpand: "Prikazuje dugme „Proširi sve“ na gornjoj traci panela.",
+                    navigatorShowLock: "Prikazuje dugme „Zaključaj panel“ na gornjoj traci panela.",
                     showParentMarker: "Prikazuje crtu ispod ikone nadređene kartice i kad je stablo sažeto.",
                     parentMarkerScope: "Označava korijene ili sve kartice s podređenim karticama.",
                     showCollapsedCount: "Prikazuje broj kartica u grani na sažetoj kartici u bočnoj traci.",
@@ -3213,8 +3967,10 @@
                 },
                 navigator: {
                     enableTitle: "Uključi panel za navigaciju kroz stablo kartica",
-                    window: "Prozor {n}",
-                    workspace: "Radni prostor {n}",
+                    showAiTitle: "Prikaži dugme za AI organizaciju",
+                    showCollapseTitle: "Prikaži „Skupi sve“",
+                    showExpandTitle: "Prikaži „Proširi sve“",
+                    showLockTitle: "Prikaži „Zaključaj panel“",
                     empty: "Nema nadređenih kartica",
                     lock: "Zaključaj panel",
                     unlock: "Otključaj panel",
@@ -3246,6 +4002,12 @@
                     blue: "Plava",
                     green: "Zelena",
                     purple: "Ljubičasta",
+                    red: "Crvena",
+                    cyan: "Cijan",
+                    pink: "Roza",
+                    orange: "Narandžasta",
+                    indigo: "Indigo",
+                    lime: "Limeta",
                     gray: "Siva",
                 },
             },
@@ -3267,9 +4029,7 @@
                 virtualJumpTitle: "Mynd i’r tab ffynhonnell",
                 modName: "Coeden Tabiau",
                 modDesc: "Trefnu tabiau fertigol mewn coeden grebachadwy gyda nythu awtomatig, llinellau canllaw, llusgo a grwpiau rhithwir.",
-                settingsClose: "Cau",
                 sepTree: "Lefelau a grwpiau",
-                sepUi: "Rheolyddion a rhybuddion",
                 maxDepthTitle: "Uchafswm nifer y lefelau",
                 optUnlimited: "Diderfyn",
                 levelFmt: "Lefel {n}",
@@ -3285,6 +4045,10 @@
                     dblclickToggle: "Yn y bar ochr estynedig, cliciwch ddwywaith ar deitl y rhiant-dab neu wrth ei ochr. Mae un clic wrth yr eicon yn ddigon.",
                     statusDot: "Mae tab wedi’i gwympo yn nodi sain, awtochwarae wedi’i rwystro neu angen sylw mewn tab cudd.",
                     navigatorEnabled: "Pwyntiwch at ymyl chwith y bar tabiau i gyrraedd rhiant-dabiau ffenestri a mannau gwaith eraill.",
+                    navigatorShowAi: "Yn dangos y botwm AI ym mar uchaf y panel llywio.",
+                    navigatorShowCollapse: "Yn dangos y botwm “Crebachu Popeth” ym mar uchaf y panel.",
+                    navigatorShowExpand: "Yn dangos y botwm “Ehangu Popeth” ym mar uchaf y panel.",
+                    navigatorShowLock: "Yn dangos y botwm “Cloi’r panel” ym mar uchaf y panel.",
                     showParentMarker: "Yn dangos llinell dan eicon y rhiant-dab, hyd yn oed ar ôl cwympo’r goeden.",
                     parentMarkerScope: "Yn marcio’r gwreiddiau neu bob tab â thabiau isradd.",
                     showCollapsedCount: "Yn dangos nifer y tabiau yn y gangen ar y tab wedi’i gwympo yn y bar ochr.",
@@ -3296,8 +4060,10 @@
                 },
                 navigator: {
                     enableTitle: "Galluogi panel llywio’r goeden dabiau",
-                    window: "Ffenestr {n}",
-                    workspace: "Gweithle {n}",
+                    showAiTitle: "Dangos botwm trefnu AI",
+                    showCollapseTitle: "Dangos “Crebachu Popeth”",
+                    showExpandTitle: "Dangos “Ehangu Popeth”",
+                    showLockTitle: "Dangos “Cloi’r panel”",
                     empty: "Dim tabiau rhiant",
                     lock: "Cloi’r panel",
                     unlock: "Datgloi’r panel",
@@ -3329,6 +4095,12 @@
                     blue: "Glas",
                     green: "Gwyrdd",
                     purple: "Porffor",
+                    red: "Coch",
+                    cyan: "Cyan",
+                    pink: "Pinc",
+                    orange: "Oren",
+                    indigo: "Indigo",
+                    lime: "Leim",
                     gray: "Llwyd",
                 },
             },
@@ -3350,9 +4122,7 @@
                 virtualJumpTitle: "Téigh chuig an gcluaisín foinse",
                 modName: "Crann Cluaisíní",
                 modDesc: "Eagraíonn sé cluaisíní ingearacha i gcrann inchraptha le neadú uathoibríoch, línte treorach agus grúpaí fíorúla.",
-                settingsClose: "Dún",
                 sepTree: "Leibhéil agus grúpaí",
-                sepUi: "Rialuithe agus foláirimh",
                 maxDepthTitle: "Uasmhéid leibhéal",
                 optUnlimited: "Gan teorainn",
                 levelFmt: "Leibhéal {n}",
@@ -3368,6 +4138,10 @@
                     dblclickToggle: "Sa bharra taoibh leathnaithe, cliceáil faoi dhó ar theideal an mháthairchluaisín nó in aice leis. Is leor cliceáil amháin ag an deilbhín.",
                     statusDot: "Tugann máthairchluaisín laghdaithe foláireamh faoi fhuaim, uathsheinm blocáilte nó aird a theastaíonn ó chluaisíní folaithe.",
                     navigatorEnabled: "Dírigh ar imeall clé bharra na gcluaisíní chun máthairchluaisíní i bhfuinneoga agus i spásanna oibre eile a bhaint amach.",
+                    navigatorShowAi: "Taispeánann sé an cnaipe AI i mbarra uachtarach an phainéil.",
+                    navigatorShowCollapse: "Taispeánann sé «Laghdaigh Uile» i mbarra uachtarach an phainéil.",
+                    navigatorShowExpand: "Taispeánann sé «Leathnaigh Uile» i mbarra uachtarach an phainéil.",
+                    navigatorShowLock: "Taispeánann sé «Glasáil an painéal» i mbarra uachtarach an phainéil.",
                     showParentMarker: "Taispeánann líne faoi dheilbhín an mháthairchluaisín, fiú nuair atá an crann laghdaithe.",
                     parentMarkerScope: "Marcálann fréamhacha na gcrann nó gach cluaisín a bhfuil fochluaisíní aige.",
                     showCollapsedCount: "Taispeánann líon cluaisíní na craoibhe ar an máthairchluaisín laghdaithe sa bharra taoibh.",
@@ -3379,8 +4153,10 @@
                 },
                 navigator: {
                     enableTitle: "Cumasaigh an painéal nascleanúna do chrann na gcluaisíní",
-                    window: "Fuinneog {n}",
-                    workspace: "Spás oibre {n}",
+                    showAiTitle: "Taispeáin cnaipe eagraithe AI",
+                    showCollapseTitle: "Taispeáin «Laghdaigh Uile»",
+                    showExpandTitle: "Taispeáin «Leathnaigh Uile»",
+                    showLockTitle: "Taispeáin «Glasáil an painéal»",
                     empty: "Níl aon mháthairchluaisín ann",
                     lock: "Glasáil an painéal",
                     unlock: "Díghlasáil an painéal",
@@ -3412,6 +4188,12 @@
                     blue: "Gorm",
                     green: "Glas",
                     purple: "Corcra",
+                    red: "Dearg",
+                    cyan: "Cian",
+                    pink: "Bándearg",
+                    orange: "Oráiste",
+                    indigo: "Indeagó",
+                    lime: "Líoma",
                     gray: "Liath",
                 },
             },
@@ -3431,11 +4213,9 @@
                 sourceTab: "Upprunaflipi",
                 virtualNotice: "Sýndarforeldraflipi búinn til sjálfkrafa af Flipatré; lokast sjálfkrafa þegar öllum undirflipum er lokað eða þeir færðir út",
                 virtualJumpTitle: "Fara í upprunaflipa",
-                modName: "Flipatré (Tabs Tree)",
+                modName: "Flipatré",
                 modDesc: "Breytir lóðréttu flipastikunni í samanfellanlegt tré með sjálfvirkri greiningu, leiðarlínum og sýndarhópum.",
-                settingsClose: "Loka",
                 sepTree: "Stig og hópar",
-                sepUi: "Stýringar og tilkynningar",
                 maxDepthTitle: "Hámarksfjöldi stiga",
                 optUnlimited: "Ótakmarkað",
                 levelFmt: "Stig {n}",
@@ -3451,6 +4231,10 @@
                     dblclickToggle: "Tvísmelltu á heiti yfirflipans eða við hlið þess í breiðri hliðarstiku. Einn smellur nægir við táknið.",
                     statusDot: "Samanbrotinn flipi varar við hljóði, lokaðri sjálfvirkri spilun eða athygli sem falinn flipi þarfnast.",
                     navigatorEnabled: "Bentu á vinstri brún flipastikunnar til að ná í yfirflipa annarra glugga og vinnusvæða.",
+                    navigatorShowAi: "Sýnir gervigreindarhnappinn efst í yfirlitsspjaldinu.",
+                    navigatorShowCollapse: "Sýnir „Fella allt saman“ hnappinn efst í yfirlitsspjaldinu.",
+                    navigatorShowExpand: "Sýnir „Fella allt út“ hnappinn efst í yfirlitsspjaldinu.",
+                    navigatorShowLock: "Sýnir „Læsa spjaldinu“ hnappinn efst í yfirlitsspjaldinu.",
                     showParentMarker: "Sýnir strik undir tákni yfirflipans, líka þegar tréð er samanbrotið.",
                     parentMarkerScope: "Merkir rætur eða alla flipa sem hafa undirflipa.",
                     showCollapsedCount: "Sýnir fjölda flipa greinarinnar á samanbrotnum flipa í hliðarstikunni.",
@@ -3462,8 +4246,10 @@
                 },
                 navigator: {
                     enableTitle: "Virkja yfirlit yfir flipatréð",
-                    window: "Gluggi {n}",
-                    workspace: "Vinnusvæði {n}",
+                    showAiTitle: "Sýna gervigreindarhnapp",
+                    showCollapseTitle: "Sýna „Fella allt saman“",
+                    showExpandTitle: "Sýna „Fella allt út“",
+                    showLockTitle: "Sýna „Læsa spjaldinu“",
                     empty: "Engir yfirflipar",
                     lock: "Læsa spjaldinu",
                     unlock: "Aflæsa spjaldinu",
@@ -3495,139 +4281,4697 @@
                     blue: "Blár",
                     green: "Grænn",
                     purple: "Fjólublár",
+                    red: "Rauður",
+                    cyan: "Blágrænn",
+                    pink: "Bleikur",
+                    orange: "Appelsínugulur",
+                    indigo: "Indígó",
+                    lime: "Límónugrænn",
                     gray: "Grár",
                 },
             },
         };
 
+
+        const AI_BASE_EN = {
+            heading: "AI Settings",
+            providerTitle: "AI provider",
+            providerDesc: "Select a built-in preset or custom compatible endpoint.",
+            apiKeyTitle: "API key",
+            apiKeyDesc: "Enter the API key; leave blank for Ollama or keyless local proxies.",
+            baseUrlTitle: "API endpoint (optional)",
+            baseUrlDesc: "Leave blank for the default endpoint, or enter a base or full URL.",
+            modelTitle: "Model name (optional)",
+            modelDesc: "Leave blank for the default model, or enter a custom model ID.",
+            promptDesc: "Edit tree-building criteria and sub-branch rules; clear or reset to restore defaults.",
+            promptReset: "Reset to default",
+            providerOllama: "Ollama (Local)",
+            providerCustom: "Custom OpenAI-compatible",
+            apiKeyOptional: "Optional for local service",
+            testBtn: "Test connection",
+            testingBtn: "Testing...",
+            testOk: "Connected ({model})",
+            testFail: "Connection failed: {err}",
+            menuRenameTree: "AI Rename This Tab Tree",
+            menuRenameBranch: "AI Rename This Branch",
+            menuReorganizeTree: "AI Reorganize This Tab Tree",
+            menuCurrent: "AI Organize This Tab",
+            menuSelectedFmt: "AI Organize {n} Selected Tabs",
+            menuSelected: "AI Organize Selected Tabs",
+            menuWorkspace: "AI Organize All Tabs",
+            autoRenameTitle: "Auto-rename when tree content changes over 30%",
+            autoRenameDesc: "Enabled by default; automatically updates the tab tree title with AI when more than 30% of its tabs are added, closed, or navigated elsewhere.",
+            navTooltip: "AI Organize",
+            navUnconfiguredSuffix: " (Not configured — click to open settings)",
+            navBusy: "AI organizing tabs... (click to cancel)",
+            renamingTreeToast: "AI is renaming this tab tree...",
+            renamedTreeSuccessToast: "Renamed to “{name}”",
+            reorganizingTreeToast: "AI is reorganizing {n} tabs in this tree...",
+            reorganizedTreeSuccessToast: "Reorganized {n} tabs ({e} into existing trees, {g} new tab trees)",
+            extractingToast: "AI is reading context from {n} tabs...",
+            investigatingToast: "AI is researching unfamiliar tabs...",
+            batchProgressFmt: " (Batch {cur}/{total})",
+            loadingToast: "AI is analyzing and organizing {n} tabs...",
+            successToast: "Organized {n} tabs into {g} tab trees",
+            sortedStandaloneToast: "Sorted {n} standalone tabs in clean order",
+            canceledToast: "AI organization canceled",
+            notEnoughTabs: "Need at least 2 regular tabs to organize with AI",
+            missingConfig: "Please configure an AI API key or custom endpoint first",
+            missingBaseUrl: "Please enter an API endpoint for custom mode",
+            missingModel: "Please enter a model name for custom mode",
+            invalidBaseUrl: "Invalid AI API endpoint URL (must start with http:// or https://)",
+            invalidResponse: "AI returned invalid output: {err}",
+            authError: "AI API authentication failed ({err})",
+            forbiddenError: "AI API access denied ({err})",
+            routeUnavailable: "AI API endpoint or model not found ({err})",
+            rateLimited: "AI API rate limit or quota exceeded ({err})",
+            timeout: "AI request timed out ({err})",
+            httpError: "AI API request failed ({err})",
+            networkError: "AI network request failed ({err})",
+            unexpectedError: "AI execution error: {err}",
+            notice: "Virtual branch created by AI Organize; closes automatically once all sub-tabs are closed or moved out",
+            jumpTitle: "Switch to first sub-tab",
+            otherGroup: "Other Tabs",
+        };
+
+        const AI_LOCALE_OVERRIDES = {
+            "en-US": AI_BASE_EN,
+            "en-GB": {
+                ...AI_BASE_EN,
+                heading: "AI Settings",
+                menuRenameTree: "AI Rename This Tab Tree",
+                menuRenameBranch: "AI Rename This Branch",
+                menuReorganizeTree: "AI Reorganise This Tab Tree",
+                menuCurrent: "AI Organise This Tab",
+                menuSelectedFmt: "AI Organise {n} Selected Tabs",
+                menuSelected: "AI Organise Selected Tabs",
+                menuWorkspace: "AI Organise All Tabs",
+                navTooltip: "AI Organise",
+                navBusy: "AI organising tabs... (click to cancel)",
+                reorganizingTreeToast: "AI is reorganising {n} tabs in this tree...",
+                reorganizedTreeSuccessToast: "Reorganised {n} tabs ({e} into existing trees, {g} new tab trees)",
+                extractingToast: "AI is reading context from {n} tabs...",
+                investigatingToast: "AI is researching unfamiliar tabs...",
+                batchProgressFmt: " (Batch {cur}/{total})",
+                loadingToast: "AI is analysing and organising {n} tabs...",
+                successToast: "Organised {n} tabs into {g} tab trees",
+                sortedStandaloneToast: "Sorted {n} standalone tabs in clean order",
+                canceledToast: "AI organisation cancelled",
+                notEnoughTabs: "Need at least 2 regular tabs to organise with AI",
+            },
+            "zh-CN": {
+                heading: "AI 配置",
+                providerTitle: "AI 服务提供商",
+                providerDesc: "选择内置预设服务商或自定义兼容接口（切换不会丢失已填密钥）。",
+                apiKeyTitle: "API 密钥",
+                apiKeyDesc: "填写 API Key；Ollama 或免密本地代理可留空。",
+                baseUrlTitle: "API 地址（可选）",
+                baseUrlDesc: "留空使用默认地址；自定义或代理可填基础或完整 URL。",
+                modelTitle: "模型名称（可选）",
+                modelDesc: "留空使用默认模型，或输入自定义模型 ID。",
+                promptDesc: "可直接编辑建树规则与子虚拟分支策略；清空或重置将恢复内置默认提示词。",
+                promptReset: "恢复默认",
+                providerOllama: "Ollama (本地)",
+                providerCustom: "自定义兼容接口",
+                apiKeyOptional: "本地服务可留空",
+                testBtn: "测试连接",
+                testingBtn: "正在测试...",
+                testOk: "连接成功（{model}）",
+                testFail: "连接失败：{err}",
+                menuRenameTree: "AI 重命名此标签树",
+                menuRenameBranch: "AI 重命名此分支",
+                menuReorganizeTree: "AI 重整此标签树",
+                menuCurrent: "AI 整理此标签",
+                menuSelectedFmt: "AI 整理所选 {n} 个标签",
+                menuSelected: "AI 整理所选标签",
+                menuWorkspace: "AI 整理全部标签",
+                autoRenameTitle: "当标签树内容变动超过 30% 时自动重命名",
+                autoRenameDesc: "默认开启；当标签树内的标签增减或页面变更超过 30% 时，自动通过 AI 重新生成贴合当前主题的名称。",
+                navTooltip: "AI 智能整理",
+                navUnconfiguredSuffix: "（未填写配置，点击前往设置）",
+                navBusy: "AI 正在整理中...（点击取消）",
+                renamingTreeToast: "AI 正在重命名此分支...",
+                renamedTreeSuccessToast: "已重命名为「{name}」",
+                reorganizingTreeToast: "AI 正在重整此标签树的 {n} 个标签...",
+                reorganizedTreeSuccessToast: "已重整 {n} 个标签（并入已有树 {e} 个，新建标签树 {g} 棵）",
+                extractingToast: "AI 正在读取 {n} 个标签的页面信息...",
+                investigatingToast: "AI 正在检索补充陌生标签信息...",
+                batchProgressFmt: "（第 {cur}/{total} 批）",
+                loadingToast: "AI 正在分析并整理 {n} 个标签...",
+                successToast: "已将 {n} 个标签整理为 {g} 棵标签树",
+                sortedStandaloneToast: "已将 {n} 个独立标签按关联顺序排好",
+                canceledToast: "已取消 AI 整理",
+                notEnoughTabs: "至少需要 2 个可整理的普通标签",
+                missingConfig: "请先填写 AI API 密钥或自定义接口配置",
+                missingBaseUrl: "使用自定义接口时请填写 API 地址",
+                missingModel: "使用自定义接口时请填写模型名称",
+                invalidBaseUrl: "AI API 地址格式无效",
+                invalidResponse: "AI 返回结果无效：{err}",
+                authError: "AI API 密钥鉴权失败：{err}",
+                forbiddenError: "AI 接口访问被拒绝（请检查权限或代理）：{err}",
+                routeUnavailable: "AI 接口地址或模型不可用（请核对接口地址与模型名称）：{err}",
+                rateLimited: "AI 接口触发限流或额度不足：{err}",
+                timeout: "AI 请求超时（请检查网络或更换模型）：{err}",
+                httpError: "AI 接口响应异常：{err}",
+                networkError: "AI 网络请求失败：{err}",
+                unexpectedError: "AI 执行异常：{err}",
+                notice: "此页面为 AI 智能整理生成的虚拟分支；下级标签全部关闭或移出后将自动销毁",
+                jumpTitle: "点击跳转到首个下级标签",
+                otherGroup: "其他标签",
+            },
+            "zh-TW": {
+                heading: "AI 設定",
+                providerTitle: "AI 服務供應商",
+                providerDesc: "選擇內建預設供應商或自訂相容介面（切換不會遺失已填金鑰）。",
+                apiKeyTitle: "API 金鑰",
+                apiKeyDesc: "填寫 API Key；Ollama 或免密本機代理可留空。",
+                baseUrlTitle: "API 位址（選填）",
+                baseUrlDesc: "留空使用預設位址；自訂或代理可填基礎或完整 URL。",
+                modelTitle: "模型名稱（選填）",
+                modelDesc: "留空使用預設模型，或輸入自訂模型 ID。",
+                promptDesc: "可直接編輯建樹規則與子虛擬分支策略；清空或重設將恢復內建預設提示詞。",
+                promptReset: "恢復預設",
+                providerOllama: "Ollama (本機)",
+                providerCustom: "自訂相容介面",
+                apiKeyOptional: "本機服務可留空",
+                testBtn: "測試連線",
+                testingBtn: "正在測試...",
+                testOk: "連線成功（{model}）",
+                testFail: "連線失敗：{err}",
+                menuRenameTree: "AI 重新命名此分頁樹",
+                menuRenameBranch: "AI 重新命名此分支",
+                menuReorganizeTree: "AI 重整此分頁樹",
+                menuCurrent: "AI 整理此分頁",
+                menuSelectedFmt: "AI 整理所選 {n} 個分頁",
+                menuSelected: "AI 整理所選分頁",
+                menuWorkspace: "AI 整理全部分頁",
+                autoRenameTitle: "當分頁樹內容變動超過 30% 時自動重新命名",
+                autoRenameDesc: "預設開啟；當分頁樹內的分頁增減或網頁變更超過 30% 時，自動透過 AI 重新產生貼合目前內容的名稱。",
+                navTooltip: "AI 智慧整理",
+                navUnconfiguredSuffix: "（未填寫設定，點擊前往設定）",
+                navBusy: "AI 正在整理中...（點擊取消）",
+                renamingTreeToast: "AI 正在重新命名此分支...",
+                renamedTreeSuccessToast: "已重新命名為「{name}」",
+                reorganizingTreeToast: "AI 正在重整此分頁樹的 {n} 個分頁...",
+                reorganizedTreeSuccessToast: "已重整 {n} 個分頁（併入現有樹 {e} 個，新建分頁樹 {g} 棵）",
+                extractingToast: "AI 正在讀取 {n} 個分頁的頁面資訊...",
+                investigatingToast: "AI 正在檢索補充陌生分頁資訊...",
+                batchProgressFmt: "（第 {cur}/{total} 批）",
+                loadingToast: "AI 正在分析並整理 {n} 個分頁...",
+                successToast: "已將 {n} 個分頁整理為 {g} 棵分頁樹",
+                sortedStandaloneToast: "已將 {n} 個獨立分頁依關聯順序排好",
+                canceledToast: "已取消 AI 整理",
+                notEnoughTabs: "至少需要 2 個可整理的一般分頁",
+                missingConfig: "請先設定 AI API 金鑰或自訂介面",
+                missingBaseUrl: "使用自訂介面時請填寫 API 位址",
+                missingModel: "使用自訂介面時請填寫模型名稱",
+                invalidBaseUrl: "AI API 位址格式無效，須以 http:// 或 https:// 開頭",
+                invalidResponse: "AI 回傳格式無效：{err}",
+                authError: "AI API 金鑰驗證失敗：{err}",
+                forbiddenError: "AI 介面存取被拒絕（請檢查權限或代理）：{err}",
+                routeUnavailable: "AI 介面位址或模型找不到（請核對位址與模型名稱）：{err}",
+                rateLimited: "AI 請求過於頻繁或額度不足：{err}",
+                timeout: "AI 請求逾時（請檢查網路或端點設定）：{err}",
+                httpError: "AI 介面回應異常：{err}",
+                networkError: "AI 網路請求失敗：{err}",
+                unexpectedError: "AI 執行異常：{err}",
+                notice: "此頁面為 AI 智慧整理建立的虛擬分支；下級分頁全部關閉或移出後將自動關閉",
+                jumpTitle: "點擊前往首個下級分頁",
+                otherGroup: "其他分頁",
+            },
+            ja: {
+                ...AI_BASE_EN,
+                heading: "AI 設定",
+                providerTitle: "AI プロバイダー",
+                providerDesc: "既定のプリセットまたはカスタム互換 API を選択します。",
+                apiKeyTitle: "API キー",
+                apiKeyDesc: "API キーを入力；Ollama や認証不要のローカルプロキシでは空欄可。",
+                baseUrlTitle: "API エンドポイント（任意）",
+                baseUrlDesc: "空欄時は既定のアドレスを使用；カスタム時はベースまたは完全な URL を入力。",
+                modelTitle: "モデル名（任意）",
+                modelDesc: "空欄時は既定モデルを使用、またはカスタムモデル ID を入力。",
+                promptDesc: "グループ化やサブツリー規則を直接編集できます。空にするかリセットで既定に戻ります。",
+                promptReset: "既定に戻す",
+                providerOllama: "Ollama (ローカル)",
+                providerCustom: "カスタム OpenAI 互換",
+                apiKeyOptional: "ローカルモデルでは任意",
+                testBtn: "接続テスト",
+                testingBtn: "テスト中...",
+                testOk: "接続成功 ({model})",
+                testFail: "接続失敗: {err}",
+                menuRenameTree: "現在のタブツリーを AI で名前変更",
+                menuReorganizeTree: "現在のタブツリーを AI で再整理",
+                autoRenameTitle: "ツリー内容が 30% 超変化したときに自動リネーム",
+                autoRenameDesc: "既定でオン。タブツリー内のタブの増減や遷移が 30% を超えた際、AI で自動的に名前を更新します。",
+                menuCurrent: "現在のタブを AI 整理",
+                menuSelectedFmt: "選択中の {n} 個のタブを AI 整理",
+                menuSelected: "選択したタブを AI 整理",
+                menuWorkspace: "すべてのタブを AI 整理",
+                navTooltip: "AI 自動整理",
+                navUnconfiguredSuffix: "（未設定・クリックして設定を開く）",
+                navBusy: "AI 整理中...（クリックで中止）",
+                loadingToast: "{n} 個のタブを AI で分析・整理中...",
+                successToast: "{n} 個のタブを {g} 個の AI グループに整理しました",
+                canceledToast: "AI 整理をキャンセルしました",
+                notEnoughTabs: "AI 整理するには通常のタブが 2 つ以上必要です",
+                missingConfig: "先に AI API キーまたはカスタム設定を入力してください",
+                invalidResponse: "AI から無効な応答が返されました: {err}",
+                authError: "AI API 認証に失敗しました: {err}",
+                forbiddenError: "AI API アクセスが拒否されました: {err}",
+                routeUnavailable: "AI API エンドポイントまたはモデルが見つかりません: {err}",
+                rateLimited: "AI API レート制限または残高不足: {err}",
+                timeout: "AI リクエストがタイムアウトしました: {err}",
+                httpError: "AI API エラー応答: {err}",
+                networkError: "AI ネットワークエラー: {err}",
+                unexpectedError: "AI 実行エラー: {err}",
+                notice: "AI 整理により作成された仮想グループ親タブです。子タブがすべて閉じられるか移動されると自動的に閉じられます",
+                jumpTitle: "最初の子タブへ移動",
+                otherGroup: "その他のタブ",
+            },
+            ko: {
+                ...AI_BASE_EN,
+                heading: "AI 설정",
+                providerTitle: "AI 제공업체",
+                providerDesc: "기본 프리셋 또는 사용자 지정 호환 API를 선택하세요.",
+                apiKeyTitle: "API 키",
+                apiKeyDesc: "API 키를 입력; Ollama 또는 인증 없는 로컬 프록시는 비워 둘 수 있음.",
+                baseUrlTitle: "API 엔드포인트(선택)",
+                baseUrlDesc: "비워 두면 기본 주소 사용; 사용자 지정 시 기본 또는 전체 URL 입력.",
+                modelTitle: "모델 이름(선택)",
+                modelDesc: "비워 두면 기본 모델 사용, 또는 사용자 지정 모델 ID 입력.",
+                promptDesc: "그룹화 및 하위 분기 규칙을 직접 편집합니다. 비우거나 초기화하면 기본값으로 복원됩니다.",
+                promptReset: "기본값 복원",
+                providerOllama: "Ollama (로컬)",
+                providerCustom: "사용자 지정 OpenAI 호환",
+                testBtn: "연결 테스트",
+                testingBtn: "테스트 중...",
+                testOk: "연결됨 ({model})",
+                testFail: "연결 실패: {err}",
+                menuRenameTree: "현재 탭 트리 AI 이름 변경",
+                menuReorganizeTree: "현재 탭 트리 AI 재정리",
+                autoRenameTitle: "탭 트리 내용이 30% 초과 변경되면 자동 이름 변경",
+                autoRenameDesc: "기본 켜짐. 현재 탭 트리의 탭 증감이나 페이지 변경이 30%를 넘으면 AI로 트리 이름을 자동 갱신합니다.",
+                menuCurrent: "현재 탭 AI 정리",
+                menuSelectedFmt: "선택된 {n}개 탭 AI 정리",
+                menuSelected: "선택한 탭 AI 정리",
+                menuWorkspace: "모든 탭 AI 정리",
+                navTooltip: "AI 스마트 정리",
+                navUnconfiguredSuffix: " (미설정 — 클릭하여 설정 열기)",
+                navBusy: "AI 정리 중... (클릭하여 취소)",
+                loadingToast: "AI가 {n}개 탭을 분석 및 정리하는 중...",
+                successToast: "{n}개 탭을 {g}개 AI 그룹으로 정리했습니다",
+                canceledToast: "AI 정리가 취소되었습니다",
+                notEnoughTabs: "AI 정리를 위해 일반 탭이 최소 2개 필요합니다",
+                missingConfig: "먼저 AI API 키 또는 사용자 지정 엔드포인트를 설정하세요",
+                invalidResponse: "AI 응답 형식이 잘못되었습니다: {err}",
+                authError: "AI API 인증 실패: {err}",
+                forbiddenError: "AI API 접근 거부됨: {err}",
+                routeUnavailable: "AI API 주소 또는 모델을 찾을 수 없음: {err}",
+                rateLimited: "AI 요청 제한 또는 할당량 초과: {err}",
+                timeout: "AI 요청 시간 초과: {err}",
+                httpError: "AI API 요청 오류: {err}",
+                networkError: "AI 네트워크 요청 실패: {err}",
+                unexpectedError: "AI 실행 오류: {err}",
+                otherGroup: "기타 탭",
+            },
+            de: {
+                ...AI_BASE_EN,
+                heading: "KI-Konfiguration",
+                providerTitle: "KI-Anbieter",
+                providerDesc: "Voreinstellung oder eigene kompatible Schnittstelle wählen.",
+                apiKeyTitle: "API-Schlüssel",
+                apiKeyDesc: "API-Key eingeben; für Ollama oder lokale Proxys leer lassen.",
+                baseUrlTitle: "API-Endpunkt (optional)",
+                baseUrlDesc: "Leer lassen für Standardadresse; sonst Basis- oder vollständige URL.",
+                modelTitle: "Modellname (optional)",
+                modelDesc: "Leer lassen für Standardmodell oder eigene Modell-ID eingeben.",
+                promptDesc: "Gruppierungs- und Unterbaumregeln bearbeiten; zum Zurücksetzen leeren.",
+                promptReset: "Zurücksetzen",
+                providerOllama: "Ollama (Lokal)",
+                providerCustom: "Benutzerdefiniert (OpenAI-kompatibel)",
+                testBtn: "Verbindung testen",
+                testingBtn: "Wird getestet...",
+                testOk: "Verbunden ({model})",
+                testFail: "Fehlgeschlagen: {err}",
+                menuRenameTree: "Aktuellen Tab-Baum mit KI umbenennen",
+                menuReorganizeTree: "Aktuellen Tab-Baum mit KI neu ordnen",
+                autoRenameTitle: "Automatisch umbenennen bei über 30 % Inhaltsänderung",
+                menuCurrent: "Aktuellen Tab mit KI ordnen",
+                menuSelectedFmt: "{n} ausgewählte Tabs mit KI ordnen",
+                menuSelected: "Ausgewählte Tabs mit KI ordnen",
+                menuWorkspace: "Alle Tabs mit KI ordnen",
+                navTooltip: "KI-Sortierung",
+                navUnconfiguredSuffix: " (Nicht konfiguriert — Klicken für Einstellungen)",
+                loadingToast: "KI analysiert und ordnet {n} Tabs...",
+                successToast: "{n} Tabs in {g} KI-Gruppen geordnet",
+                canceledToast: "KI-Sortierung abgebrochen",
+                missingConfig: "Bitte zuerst KI-API-Schlüssel konfigurieren",
+                invalidResponse: "Ungültige KI-Antwort: {err}",
+                authError: "KI-API-Authentifizierung fehlgeschlagen: {err}",
+                forbiddenError: "KI-API-Zugriff verweigert: {err}",
+                routeUnavailable: "KI-Endpunkt oder Modell nicht gefunden: {err}",
+                rateLimited: "KI-Rate-Limit oder Kontingent erschöpft: {err}",
+                timeout: "KI-Anfrage abgelaufen: {err}",
+                httpError: "KI-API-Fehler: {err}",
+                networkError: "KI-Netzwerkfehler: {err}",
+                unexpectedError: "KI-Ausführungsfehler: {err}",
+                otherGroup: "Weitere Tabs",
+            },
+            fr: {
+                ...AI_BASE_EN,
+                heading: "Configuration IA",
+                providerTitle: "Fournisseur d'IA",
+                apiKeyTitle: "Clé API",
+                baseUrlTitle: "Point de terminaison API (optionnel)",
+                modelTitle: "Nom du modèle (optionnel)",
+                promptDesc: "Modifier les règles de regroupement ; vider pour restaurer les valeurs par défaut.",
+                promptReset: "Réinitialiser",
+                providerOllama: "Ollama (Local)",
+                providerCustom: "Compatible OpenAI personnalisé",
+                testBtn: "Tester la connexion",
+                testingBtn: "Test en cours...",
+                testOk: "Connecté ({model})",
+                testFail: "Échec : {err}",
+                menuRenameTree: "Renommer l'arbre d'onglets actuel par IA",
+                menuReorganizeTree: "Réorganiser l'arbre d'onglets actuel par IA",
+                autoRenameTitle: "Renommer automatiquement si le contenu change de plus de 30 %",
+                menuCurrent: "Organiser l'onglet actuel par IA",
+                menuSelectedFmt: "Organiser les {n} onglets sélectionnés par IA",
+                menuSelected: "Organiser les onglets sélectionnés par IA",
+                menuWorkspace: "Organiser tous les onglets par IA",
+                navTooltip: "Organisation IA",
+                navUnconfiguredSuffix: " (Non configuré — cliquer pour régler)",
+                loadingToast: "L'IA analyse et organise {n} onglets...",
+                successToast: "{n} onglets organisés en {g} groupes IA",
+                canceledToast: "Organisation IA annulée",
+                missingConfig: "Veuillez d'abord configurer une clé API IA",
+                invalidResponse: "Réponse IA invalide : {err}",
+                authError: "Échec d'authentification IA : {err}",
+                forbiddenError: "Accès API IA refusé : {err}",
+                routeUnavailable: "Point de terminaison ou modèle introuvable : {err}",
+                rateLimited: "Limite ou quota API IA dépassé : {err}",
+                timeout: "Délai d'attente IA dépassé : {err}",
+                httpError: "Erreur de l'API IA : {err}",
+                networkError: "Erreur réseau IA : {err}",
+                unexpectedError: "Erreur d'exécution IA : {err}",
+                otherGroup: "Autres onglets",
+            },
+            "es-ES": {
+                ...AI_BASE_EN,
+                heading: "Configuración de IA",
+                providerTitle: "Proveedor de IA",
+                apiKeyTitle: "Clave API",
+                baseUrlTitle: "URL de API (opcional)",
+                modelTitle: "Modelo (opcional)",
+                promptDesc: "Editar reglas de agrupación; vaciar para restaurar los valores predeterminados.",
+                promptReset: "Restablecer",
+                providerOllama: "Ollama (Local)",
+                providerCustom: "Personalizado compatible con OpenAI",
+                testBtn: "Probar conexión",
+                testingBtn: "Probando...",
+                testOk: "Conectado ({model})",
+                testFail: "Error: {err}",
+                menuRenameTree: "Renombrar árbol de pestañas actual con IA",
+                menuReorganizeTree: "Reorganizar árbol de pestañas actual con IA",
+                autoRenameTitle: "Renombrar automáticamente al cambiar más del 30 % del contenido",
+                menuCurrent: "Organizar pestaña actual con IA",
+                menuSelectedFmt: "Organizar las {n} pestañas seleccionadas con IA",
+                menuSelected: "Organizar pestañas seleccionadas con IA",
+                menuWorkspace: "Organizar todas las pestañas con IA",
+                navTooltip: "Organización con IA",
+                navUnconfiguredSuffix: " (Sin configurar — clic para abrir ajustes)",
+                loadingToast: "La IA está analizando y organizando {n} pestañas...",
+                successToast: "{n} pestañas organizadas en {g} grupos de IA",
+                canceledToast: "Organización con IA cancelada",
+                missingConfig: "Configure primero una clave API de IA",
+                invalidResponse: "Respuesta de IA no válida: {err}",
+                authError: "Error de autenticación de IA: {err}",
+                forbiddenError: "Acceso denegado en API de IA: {err}",
+                routeUnavailable: "Endpoint o modelo de IA no encontrado: {err}",
+                rateLimited: "Límite o cuota de IA excedida: {err}",
+                timeout: "Tiempo de espera agotado: {err}",
+                httpError: "Error de respuesta de API de IA: {err}",
+                networkError: "Error de red de IA: {err}",
+                unexpectedError: "Error de ejecución de IA: {err}",
+                otherGroup: "Otras pestañas",
+            },
+            "pt-BR": {
+                ...AI_BASE_EN,
+                heading: "Configuração de IA",
+                providerTitle: "Provedor de IA",
+                apiKeyTitle: "Chave de API",
+                baseUrlTitle: "Endpoint da API (opcional)",
+                modelTitle: "Modelo (opcional)",
+                promptDesc: "Editar regras de agrupamento; limpar para restaurar o padrão.",
+                promptReset: "Restaurar padrão",
+                providerOllama: "Ollama (Local)",
+                providerCustom: "Compatível com OpenAI personalizado",
+                testBtn: "Testar conexão",
+                testingBtn: "Testando...",
+                testOk: "Conectado ({model})",
+                testFail: "Falha: {err}",
+                menuRenameTree: "Renomear árvore de abas atual com IA",
+                menuReorganizeTree: "Reorganizar árvore de abas atual com IA",
+                autoRenameTitle: "Renomear automaticamente ao mudar mais de 30% do conteúdo",
+                menuCurrent: "Organizar aba atual com IA",
+                menuSelectedFmt: "Organizar as {n} abas selecionadas com IA",
+                menuSelected: "Organizar abas selecionadas com IA",
+                menuWorkspace: "Organizar todas as abas com IA",
+                navTooltip: "Organização com IA",
+                navUnconfiguredSuffix: " (Não configurado — clique para abrir ajustes)",
+                loadingToast: "A IA está organizando {n} abas...",
+                successToast: "{n} abas organizadas em {g} grupos de IA",
+                canceledToast: "Organização por IA cancelada",
+                missingConfig: "Configure primeiro uma chave de API de IA",
+                invalidResponse: "Resposta de IA inválida: {err}",
+                authError: "Falha de autenticação da IA: {err}",
+                forbiddenError: "Acesso negado pela API de IA: {err}",
+                routeUnavailable: "Endpoint ou modelo de IA não encontrado: {err}",
+                rateLimited: "Limite de taxa ou cota de IA excedido: {err}",
+                timeout: "Tempo limite da solicitação de IA excedido: {err}",
+                httpError: "Erro na resposta da API de IA: {err}",
+                networkError: "Falha de rede da IA: {err}",
+                unexpectedError: "Erro de execução da IA: {err}",
+                otherGroup: "Outras abas",
+            },
+            ru: {
+                ...AI_BASE_EN,
+                heading: "Настройки ИИ",
+                providerTitle: "Провайдер ИИ",
+                apiKeyTitle: "API-ключ",
+                baseUrlTitle: "Адрес API (необязательно)",
+                modelTitle: "Модель (необязательно)",
+                promptDesc: "Измените правила группировки; очистите для восстановления по умолчанию.",
+                promptReset: "Сбросить",
+                providerOllama: "Ollama (локально)",
+                providerCustom: "Свой OpenAI-совместимый API",
+                testBtn: "Проверить подключение",
+                testingBtn: "Проверка...",
+                testOk: "Подключено ({model})",
+                testFail: "Ошибка: {err}",
+                menuRenameTree: "Переименовать текущее дерево вкладок с ИИ",
+                menuReorganizeTree: "Перегруппировать текущее дерево вкладок с ИИ",
+                autoRenameTitle: "Автопереименование при изменении дерева более чем на 30%",
+                menuCurrent: "Упорядочить текущую вкладку с ИИ",
+                menuSelectedFmt: "Упорядочить {n} выбранных вкладок с ИИ",
+                menuSelected: "Упорядочить выбранные вкладки с ИИ",
+                menuWorkspace: "Упорядочить все вкладки с ИИ",
+                navTooltip: "Умная группировка ИИ",
+                navUnconfiguredSuffix: " (Не настроено — нажмите для настройки)",
+                loadingToast: "ИИ анализирует и группирует {n} вкладок...",
+                successToast: "{n} вкладок сгруппировано в {g} ИИ-групп",
+                canceledToast: "ИИ-группировка отменена",
+                missingConfig: "Сначала настройте API-ключ или адрес ИИ",
+                invalidResponse: "Некорректный ответ ИИ: {err}",
+                authError: "Ошибка авторизации ИИ: {err}",
+                forbiddenError: "Доступ к API ИИ запрещён: {err}",
+                routeUnavailable: "Конечная точка или модель ИИ не найдена: {err}",
+                rateLimited: "Превышен лимит запросов или квота ИИ: {err}",
+                timeout: "Превышено время ожидания ИИ: {err}",
+                httpError: "Ошибка ответа API ИИ: {err}",
+                networkError: "Сетевая ошибка ИИ: {err}",
+                unexpectedError: "Ошибка выполнения ИИ: {err}",
+                otherGroup: "Другие вкладки",
+            },
+        };
+
+        const CLEAR_TREE_BASE_EN = {
+            menuCurrent: "Disband This Tab Tree",
+            menuSelectedFmt: "Disband {n} Selected Tab Trees",
+            menuSelected: "Disband This Tab Tree",
+            menuWorkspace: "Disband All Tab Trees",
+            toastCurrent: "Disbanded this tab tree ({n} tabs)",
+            toastSelected: "Disbanded selected tab trees ({n} tabs)",
+            toastWorkspace: "Disbanded all tab trees ({n} tabs)",
+            toastEmpty: "No tab trees to disband",
+        };
+
+        const CLEAR_TREE_OVERRIDES = {
+            "en-US": CLEAR_TREE_BASE_EN,
+            "en-GB": CLEAR_TREE_BASE_EN,
+            "zh-CN": {
+                menuCurrent: "解散此标签树",
+                menuSelectedFmt: "解散所选 {n} 棵标签树",
+                menuSelected: "解散此标签树",
+                menuWorkspace: "解散全部标签树",
+                toastCurrent: "已解散此标签树（共 {n} 个标签）",
+                toastSelected: "已解散所选标签树（共 {n} 个标签）",
+                toastWorkspace: "已解散全部标签树（共 {n} 个标签）",
+                toastEmpty: "当前没有可解散的标签树",
+            },
+            "zh-TW": {
+                menuCurrent: "解散此分頁樹",
+                menuSelectedFmt: "解散所選 {n} 棵分頁樹",
+                menuSelected: "解散此分頁樹",
+                menuWorkspace: "解散全部分頁樹",
+                toastCurrent: "已解散此分頁樹（共 {n} 個分頁）",
+                toastSelected: "已解散所選分頁樹（共 {n} 個分頁）",
+                toastWorkspace: "已解散全部分頁樹（共 {n} 個分頁）",
+                toastEmpty: "目前沒有可解散的分頁樹",
+            },
+            ja: {
+                menuCurrent: "現在のタブツリーを解散",
+                menuSelectedFmt: "選択中の {n} 個のタブツリーを解散",
+                menuSelected: "現在のタブツリーを解散",
+                menuWorkspace: "すべてのタブツリーを解散",
+                toastCurrent: "現在のタブツリーを解散しました（計 {n} タブ）",
+                toastSelected: "選択したタブツリーを解散しました（計 {n} タブ）",
+                toastWorkspace: "すべてのタブツリーを解散しました（計 {n} タブ）",
+                toastEmpty: "解散できるタブツリーがありません",
+            },
+            ko: {
+                menuCurrent: "현재 탭 트리 해산",
+                menuSelectedFmt: "선택된 {n}개 탭 트리 해산",
+                menuSelected: "현재 탭 트리 해산",
+                menuWorkspace: "모든 탭 트리 해산",
+                toastCurrent: "현재 탭 트리를 해산했습니다 (총 {n}개 탭)",
+                toastSelected: "선택한 탭 트리를 해산했습니다 (총 {n}개 탭)",
+                toastWorkspace: "모든 탭 트리를 해산했습니다 (총 {n}개 탭)",
+                toastEmpty: "해산할 탭 트리가 없습니다",
+            },
+            de: {
+                menuCurrent: "Aktuellen Tab-Baum auflösen",
+                menuSelectedFmt: "{n} ausgewählte Tab-Bäume auflösen",
+                menuSelected: "Aktuellen Tab-Baum auflösen",
+                menuWorkspace: "Alle Tab-Bäume auflösen",
+                toastCurrent: "Aktueller Tab-Baum aufgelöst ({n} Tabs)",
+                toastSelected: "Ausgewählte Tab-Bäume aufgelöst ({n} Tabs)",
+                toastWorkspace: "Alle Tab-Bäume aufgelöst ({n} Tabs)",
+                toastEmpty: "Keine Tab-Bäume zum Auflösen vorhanden",
+            },
+            fr: {
+                menuCurrent: "Dissoudre l'arbre d'onglets actuel",
+                menuSelectedFmt: "Dissoudre les {n} arbres d'onglets sélectionnés",
+                menuSelected: "Dissoudre l'arbre d'onglets actuel",
+                menuWorkspace: "Dissoudre tous les arbres d'onglets",
+                toastCurrent: "Arbre d'onglets actuel dissous ({n} onglets)",
+                toastSelected: "Arbres d'onglets sélectionnés dissous ({n} onglets)",
+                toastWorkspace: "Tous les arbres d'onglets ont été dissous ({n} onglets)",
+                toastEmpty: "Aucun arbre d'onglets à dissoudre",
+            },
+            "es-ES": {
+                menuCurrent: "Disolver árbol de pestañas actual",
+                menuSelectedFmt: "Disolver los {n} árboles de pestañas seleccionados",
+                menuSelected: "Disolver árbol de pestañas actual",
+                menuWorkspace: "Disolver todos los árboles de pestañas",
+                toastCurrent: "Árbol de pestañas actual disuelto ({n} pestañas)",
+                toastSelected: "Árboles de pestañas seleccionados disueltos ({n} pestañas)",
+                toastWorkspace: "Todos los árboles de pestañas disueltos ({n} pestañas)",
+                toastEmpty: "No hay árboles de pestañas que disolver",
+            },
+            "pt-BR": {
+                menuCurrent: "Desfazer árvore de abas atual",
+                menuSelectedFmt: "Desfazer as {n} árvores de abas selecionadas",
+                menuSelected: "Desfazer árvore de abas atual",
+                menuWorkspace: "Desfazer todas as árvores de abas",
+                toastCurrent: "Árvore de abas atual desfeita ({n} abas)",
+                toastSelected: "Árvores de abas selecionadas desfeitas ({n} abas)",
+                toastWorkspace: "Todas as árvores de abas desfeitas ({n} abas)",
+                toastEmpty: "Não há árvores de abas para desfazer",
+            },
+            ru: {
+                menuCurrent: "Расформировать текущее дерево вкладок",
+                menuSelectedFmt: "Расформировать {n} выбранных деревьев вкладок",
+                menuSelected: "Расформировать текущее дерево вкладок",
+                menuWorkspace: "Расформировать все деревья вкладок",
+                toastCurrent: "Текущее дерево вкладок расформировано ({n} вкладок)",
+                toastSelected: "Выбранные деревья вкладок расформированы ({n} вкладок)",
+                toastWorkspace: "Все деревья вкладок расформированы ({n} вкладок)",
+                toastEmpty: "Нет деревьев вкладок для расформирования",
+            },
+        };
+
+        const SHORTCUTS_BASE_EN = {
+            nestTitle: "Move into sibling above",
+            nestDesc: "Move the active or selected tabs under the sibling tab above.",
+            moveOutTitle: "Promote one level",
+            moveOutDesc: "Promote the active or selected tabs up one level in the tree.",
+            parentTitle: "Focus upper branch",
+            parentDesc: "Switch focus to the upper branch of the current tab.",
+            toggleTitle: "Expand or collapse branch",
+            toggleDesc: "Toggle collapse state for the current branch or its upper branch.",
+            navigatorTitle: "Toggle navigator panel",
+            navigatorDesc: "Summon or dismiss the tab tree navigator panel.",
+            recordPlaceholder: "Not set (click to record)",
+            recordingPrompt: "Press shortcut… (Esc cancels)",
+            clearTitle: "Disable this shortcut",
+            resetBtn: "Reset",
+            needModifier: "Include Ctrl / Alt / Meta, or use Shift + Arrow / F1–F12",
+            conflictFmt: "Conflicts with \"{action}\"",
+        };
+
+        const SHORTCUTS_LOCALE_OVERRIDES = {
+            "en-US": SHORTCUTS_BASE_EN,
+            "en-GB": SHORTCUTS_BASE_EN,
+            "zh-CN": {
+                nestTitle: "移入上方同级",
+                nestDesc: "将当前或所选标签移入上方同级标签下（支持多选批量操作）。",
+                moveOutTitle: "提升一级",
+                moveOutDesc: "将当前或所选标签在树中向上提升一级。",
+                parentTitle: "聚焦上级分支",
+                parentDesc: "切换到当前标签所属的上级分支。",
+                toggleTitle: "展开或折叠分支",
+                toggleDesc: "切换当前分支或所属上级分支的折叠状态。",
+                navigatorTitle: "呼出或收起导航面板",
+                navigatorDesc: "通过快捷键呼出或收起标签树导航面板。",
+                recordPlaceholder: "未设置（点击录制）",
+                recordingPrompt: "请按下组合键…（Esc 取消）",
+                clearTitle: "清空并禁用此快捷键",
+                resetBtn: "恢复默认",
+                needModifier: "请配合 Ctrl / Alt 等修饰键，或使用 F1–F12",
+                conflictFmt: "与「{action}」快捷键冲突",
+            },
+            "zh-TW": {
+                nestTitle: "移入上方同級",
+                nestDesc: "將目前或所選分頁移入上方同級分頁下（支援多選批次操作）。",
+                moveOutTitle: "提升一級",
+                moveOutDesc: "將目前或所選分頁在樹中向上提升一級。",
+                parentTitle: "聚焦上級分支",
+                parentDesc: "切換到目前分頁所屬的上級分支。",
+                toggleTitle: "展開或摺疊分支",
+                toggleDesc: "切換目前分支或所屬上級分支的摺疊狀態。",
+                navigatorTitle: "呼出或收起導覽面板",
+                navigatorDesc: "透過快速鍵呼出或收起分頁樹導覽面板。",
+                recordPlaceholder: "未設定（點擊錄製）",
+                recordingPrompt: "請按下組合鍵…（Esc 取消）",
+                clearTitle: "清除並停用此快速鍵",
+                resetBtn: "重設預設",
+                needModifier: "請搭配 Ctrl / Alt 等修飾鍵，或使用 F1–F12",
+                conflictFmt: "與「{action}」快速鍵衝突",
+            },
+            ja: {
+                nestTitle: "上のタブの下にネスト",
+                nestDesc: "現在のタブまたは選択したタブを上の同階層タブの子にします。",
+                moveOutTitle: "親タブから移動",
+                moveOutDesc: "現在のタブまたは選択したタブを1階層上に移動します。",
+                parentTitle: "親タブにフォーカス",
+                parentDesc: "現在のタブの親タブを選択します。",
+                toggleTitle: "ツリーを展開 / 折りたたみ",
+                toggleDesc: "現在のブランチまたは親タブの折りたたみ状態を切り替えます。",
+                navigatorTitle: "ナビゲーターパネルを表示 / 非表示",
+                navigatorDesc: "ショートカットでタブツリーナビゲーターパネルを開閉します。",
+                recordPlaceholder: "未設定（クリックして記録）",
+                recordingPrompt: "キーを押してください…（Esc でキャンセル）",
+                clearTitle: "このショートカットを無効化",
+                resetBtn: "リセット",
+                needModifier: "Ctrl / Alt / Meta、または Shift+矢印 / F1–F12 を指定してください",
+                conflictFmt: "「{action}」と競合しています",
+            },
+            ko: {
+                nestTitle: "위 탭 아래로 중첩",
+                nestDesc: "현재 또는 선택한 탭을 위쪽 동급 탭의 하위 탭으로 배치합니다.",
+                moveOutTitle: "상위 탭에서 내보내기",
+                moveOutDesc: "현재 또는 선택한 탭을 한 단계 위로 올립니다.",
+                parentTitle: "상위 탭으로 이동",
+                parentDesc: "현재 탭의 상위 탭으로 포커스를 이동합니다.",
+                toggleTitle: "가지 펼치기 / 접기",
+                toggleDesc: "현재 가지 또는 상위 탭의 접힘 상태를 전환합니다.",
+                navigatorTitle: "탐색 패널 열기 / 닫기",
+                navigatorDesc: "단축키로 탭 트리 탐색 패널을 열거나 닫습니다.",
+                recordPlaceholder: "미설정 (클릭하여 입력)",
+                recordingPrompt: "단축키를 누르세요… (Esc 취소)",
+                clearTitle: "이 단축키 비활성화",
+                resetBtn: "초기화",
+                needModifier: "Ctrl / Alt / Meta 또는 Shift+방향키 / F1–F12가 필요합니다",
+                conflictFmt: "'{action}' 단축키와 충돌합니다",
+            },
+            de: {
+                nestTitle: "Unter dem oberen Tab einordnen",
+                nestDesc: "Aktiven oder ausgewählte Tabs unter den Tab darüber verschachteln.",
+                moveOutTitle: "Aus übergeordnetem Tab lösen",
+                moveOutDesc: "Aktiven oder ausgewählte Tabs eine Ebene höher verschieben.",
+                parentTitle: "Übergeordneten Tab fokussieren",
+                parentDesc: "Zum übergeordneten Tab des aktuellen Tabs wechseln.",
+                toggleTitle: "Zweig ein-/ausklappen",
+                toggleDesc: "Den Zweig oder seinen übergeordneten Tab umschalten.",
+                navigatorTitle: "Navigationsleiste ein-/ausblenden",
+                navigatorDesc: "Öffnet oder schließt die Tab-Baum-Navigationsleiste per Tastenkürzel.",
+                recordPlaceholder: "Nicht belegt (klicken zum Aufnehmen)",
+                recordingPrompt: "Tasten drücken… (Esc bricht ab)",
+                clearTitle: "Tastenkürzel deaktivieren",
+                resetBtn: "Zurücksetzen",
+                needModifier: "Ctrl / Alt / Meta oder Shift+Pfeil / F1–F12 erforderlich",
+                conflictFmt: "Konflikt mit „{action}“",
+            },
+            fr: {
+                nestTitle: "Imbriquer sous l'onglet du dessus",
+                nestDesc: "Place l'onglet actif ou sélectionné comme enfant de l'onglet précédent.",
+                moveOutTitle: "Sortir du parent",
+                moveOutDesc: "Remonte l'onglet actif ou sélectionné d'un niveau.",
+                parentTitle: "Atteindre l'onglet parent",
+                parentDesc: "Sélectionne l'onglet parent de l'onglet actif.",
+                toggleTitle: "Déplier / réduire la branche",
+                toggleDesc: "Bascule l'état réduit de la branche courante ou de son parent.",
+                navigatorTitle: "Afficher / masquer le panneau de navigation",
+                navigatorDesc: "Ouvre ou ferme le panneau de navigation de l'arbre d'onglets.",
+                recordPlaceholder: "Non défini (cliquer pour enregistrer)",
+                recordingPrompt: "Appuyez sur les touches… (Échap annule)",
+                clearTitle: "Désactiver ce raccourci",
+                resetBtn: "Réinitialiser",
+                needModifier: "Utilisez Ctrl / Alt / Meta ou Shift+Flèche / F1–F12",
+                conflictFmt: "Conflit avec « {action} »",
+            },
+            "es-ES": {
+                nestTitle: "Anidar bajo la pestaña superior",
+                nestDesc: "Coloca la pestaña activa o seleccionada como hija de la superior.",
+                moveOutTitle: "Sacar del nivel superior",
+                moveOutDesc: "Sube un nivel la pestaña activa o seleccionada.",
+                parentTitle: "Ir a la pestaña padre",
+                parentDesc: "Selecciona la pestaña padre de la pestaña actual.",
+                toggleTitle: "Expandir o contraer rama",
+                toggleDesc: "Alterna el estado contraído de la rama actual o su padre.",
+                navigatorTitle: "Mostrar u ocultar el panel de navegación",
+                navigatorDesc: "Abre o cierra el panel de navegación del árbol de pestañas.",
+                recordPlaceholder: "Sin asignar (clic para grabar)",
+                recordingPrompt: "Pulsa las teclas… (Esc cancela)",
+                clearTitle: "Desactivar este atajo",
+                resetBtn: "Restablecer",
+                needModifier: "Incluye Ctrl / Alt / Meta o usa Shift+Flecha / F1–F12",
+                conflictFmt: "Conflicto con \"{action}\"",
+            },
+            "pt-BR": {
+                nestTitle: "Aninhar sob a aba acima",
+                nestDesc: "Torna a aba ativa ou selecionada filha da aba irmã acima.",
+                moveOutTitle: "Mover para fora do pai",
+                moveOutDesc: "Promove a aba ativa ou selecionada um nível acima.",
+                parentTitle: "Focar aba pai",
+                parentDesc: "Seleciona a aba pai da aba atual.",
+                toggleTitle: "Expandir ou recolher ramo",
+                toggleDesc: "Alterna o recolhimento do ramo atual ou de seu pai.",
+                navigatorTitle: "Mostrar ou ocultar painel de navegação",
+                navigatorDesc: "Abre ou fecha o painel de navegação da árvore de abas.",
+                recordPlaceholder: "Não definido (clique para gravar)",
+                recordingPrompt: "Pressione o atalho… (Esc cancela)",
+                clearTitle: "Desativar este atalho",
+                resetBtn: "Redefinir",
+                needModifier: "Inclua Ctrl / Alt / Meta ou use Shift+Seta / F1–F12",
+                conflictFmt: "Conflito com \"{action}\"",
+            },
+            ru: {
+                nestTitle: "Вложить под верхнюю вкладку",
+                nestDesc: "Сделать текущую или выбранные вкладки дочерними для верхней.",
+                moveOutTitle: "Вынести из родителя",
+                moveOutDesc: "Поднять текущую или выбранные вкладки на уровень выше.",
+                parentTitle: "Перейти к родительской вкладке",
+                parentDesc: "Выбрать родительскую вкладку текущей вкладки.",
+                toggleTitle: "Свернуть / развернуть ветку",
+                toggleDesc: "Переключить свёрнутость текущей ветки или её родителя.",
+                navigatorTitle: "Показать / скрыть панель навигации",
+                navigatorDesc: "Открыть или закрыть панель навигации дерева вкладок.",
+                recordPlaceholder: "Не задано (нажмите для записи)",
+                recordingPrompt: "Нажмите клавиши… (Esc — отмена)",
+                clearTitle: "Отключить это сочетание",
+                resetBtn: "Сброс",
+                needModifier: "Укажите Ctrl / Alt / Meta или Shift+Стрелка / F1–F12",
+                conflictFmt: "Конфликт с «{action}»",
+            },
+        };
+
+        const TAB_HISTORY_BASE_EN = {
+            backTooltip: "Go back to previous visited tab",
+            forwardTooltip: "Go forward to next visited tab",
+            historyInstruction: "Right-click or pull down to show history",
+            backLabel: "Previous visited tab",
+            forwardLabel: "Next visited tab",
+            menuItemBack: "Jump to this tab",
+            menuItemCurrent: "Current tab",
+            menuItemForward: "Jump to this tab",
+            toolbarBackTitle: "Show previous visited tab button in toolbar",
+            toolbarBackDesc: "Displays a button in the browser toolbar to go back to the previous visited tab.",
+            toolbarForwardTitle: "Show next visited tab button in toolbar",
+            toolbarForwardDesc: "Displays a button in the browser toolbar to go forward to the next visited tab.",
+            navBackTitle: "Show previous visited tab button",
+            navBackDesc: "Displays a button in the navigator top bar to go back to the previous visited tab.",
+            navForwardTitle: "Show next visited tab button",
+            navForwardDesc: "Displays a button in the navigator top bar to go forward to the next visited tab.",
+            shortcutBackTitle: "Go back to previous visited tab",
+            shortcutBackDesc: "Switch to the previously visited tab in visit history.",
+            shortcutForwardTitle: "Go forward to next visited tab",
+            shortcutForwardDesc: "Switch to the next visited tab in visit history.",
+        };
+
+        const th = (
+            backTooltip,
+            forwardTooltip,
+            historyInstruction,
+            backLabel,
+            forwardLabel,
+            menuItemBack,
+            menuItemCurrent,
+            toolbarBackTitle,
+            toolbarBackDesc,
+            toolbarForwardTitle,
+            toolbarForwardDesc,
+            navBackTitle,
+            navBackDesc,
+            navForwardTitle,
+            navForwardDesc,
+            shortcutBackTitle,
+            shortcutBackDesc,
+            shortcutForwardTitle,
+            shortcutForwardDesc
+        ) => ({
+            backTooltip,
+            forwardTooltip,
+            historyInstruction,
+            backLabel,
+            forwardLabel,
+            menuItemBack,
+            menuItemCurrent,
+            menuItemForward: menuItemBack,
+            toolbarBackTitle,
+            toolbarBackDesc,
+            toolbarForwardTitle,
+            toolbarForwardDesc,
+            navBackTitle,
+            navBackDesc,
+            navForwardTitle,
+            navForwardDesc,
+            shortcutBackTitle,
+            shortcutBackDesc,
+            shortcutForwardTitle,
+            shortcutForwardDesc,
+        });
+
+        const TAB_HISTORY_LOCALE_OVERRIDES = {
+            "en-US": TAB_HISTORY_BASE_EN,
+            "en-GB": TAB_HISTORY_BASE_EN,
+            "zh-CN": th(
+                "返回上一个访问过的标签页",
+                "前往下一个访问过的标签页",
+                "右击或下拉显示历史",
+                "上一个访问过的标签页",
+                "下一个访问过的标签页",
+                "跳转到此标签页",
+                "当前所在标签页",
+                "工具栏显示上一个访问过的标签页按钮",
+                "在浏览器工具栏显示返回上一个访问过的标签页的按钮。",
+                "工具栏显示下一个访问过的标签页按钮",
+                "在浏览器工具栏显示前往下一个访问过的标签页的按钮。",
+                "显示上一个访问过的标签页按钮",
+                "在导航面板顶栏显示返回上一个访问过的标签页的按钮。",
+                "显示下一个访问过的标签页按钮",
+                "在导航面板顶栏显示前往下一个访问过的标签页的按钮。",
+                "返回上一个访问过的标签页",
+                "切换到按访问顺序的上一个标签页。",
+                "前往下一个访问过的标签页",
+                "切换到按访问顺序的下一个标签页。"
+            ),
+            "zh-TW": th(
+                "返回上一個造訪的分頁",
+                "前往下一個造訪的分頁",
+                "右鍵點擊或下拉顯示歷史",
+                "上一造訪分頁",
+                "下一造訪分頁",
+                "跳轉到此分頁",
+                "目前所在分頁",
+                "工具列顯示上一造訪分頁按鈕",
+                "在瀏覽器工具列顯示返回上一個造訪分頁的按鈕。",
+                "工具列顯示下一造訪分頁按鈕",
+                "在瀏覽器工具列顯示前往下一個造訪分頁的按鈕。",
+                "顯示上一造訪分頁按鈕",
+                "在導覽面板頂列顯示返回上一個造訪分頁的按鈕。",
+                "顯示下一造訪分頁按鈕",
+                "在導覽面板頂列顯示前往下一個造訪分頁的按鈕。",
+                "返回上一個造訪的分頁",
+                "切換到依造訪順序的上一個分頁。",
+                "前往下一個造訪的分頁",
+                "切換到依造訪順序的下一個分頁。"
+            ),
+            ja: th(
+                "前に訪れたタブへ戻る",
+                "次に訪れたタブへ進む",
+                "右クリックまたはプルダウンで履歴を表示",
+                "前の閲覧タブ",
+                "次の閲覧タブ",
+                "このタブへ移動",
+                "現在のタブ",
+                "ツールバーに「前の閲覧タブ」ボタンを表示",
+                "ブラウザーのツールバーに前の閲覧タブへ戻るボタンを表示します。",
+                "ツールバーに「次の閲覧タブ」ボタンを表示",
+                "ブラウザーのツールバーに次の閲覧タブへ進むボタンを表示します。",
+                "「前の閲覧タブ」ボタンを表示",
+                "ナビゲーター上部バーに前の閲覧タブへ戻るボタンを表示します。",
+                "「次の閲覧タブ」ボタンを表示",
+                "ナビゲーター上部バーに次の閲覧タブへ進むボタンを表示します。",
+                "前に訪れたタブへ戻る",
+                "閲覧履歴の前のタブに切り替えます。",
+                "次に訪れたタブへ進む",
+                "閲覧履歴の次のタブに切り替えます。"
+            ),
+            ko: th(
+                "이전 방문한 탭으로 이동",
+                "다음 방문한 탭으로 이동",
+                "오른쪽 클릭 또는 아래로 끌어 기록 보기",
+                "이전 방문 탭",
+                "다음 방문 탭",
+                "이 탭으로 이동",
+                "현재 탭",
+                "도구 모음에 이전 방문 탭 버튼 표시",
+                "브라우저 도구 모음에 이전 방문 탭으로 돌아가는 버튼을 표시합니다.",
+                "도구 모음에 다음 방문 탭 버튼 표시",
+                "브라우저 도구 모음에 다음 방문 탭으로 이동하는 버튼을 표시합니다.",
+                "이전 방문 탭 버튼 표시",
+                "탐색 패널 상단 바에 이전 방문 탭으로 돌아가는 버튼을 표시합니다.",
+                "다음 방문 탭 버튼 표시",
+                "탐색 패널 상단 바에 다음 방문 탭으로 이동하는 버튼을 표시합니다.",
+                "이전 방문한 탭으로 이동",
+                "방문 기록에서 이전 탭으로 전환합니다.",
+                "다음 방문한 탭으로 이동",
+                "방문 기록에서 다음 탭으로 전환합니다."
+            ),
+            de: th(
+                "Zum vorherigen besuchten Tab zurückkehren",
+                "Zum nächsten besuchten Tab vorwärts",
+                "Rechtsklick oder nach unten ziehen für Chronik",
+                "Vorheriger Tab",
+                "Nächster Tab",
+                "Zu diesem Tab wechseln",
+                "Aktueller Tab",
+                "Schaltfläche „Vorheriger besuchter Tab“ in Symbolleiste",
+                "Zeigt in der Browser-Symbolleiste eine Schaltfläche für den vorherigen besuchten Tab an.",
+                "Schaltfläche „Nächster besuchter Tab“ in Symbolleiste",
+                "Zeigt in der Browser-Symbolleiste eine Schaltfläche für den nächsten besuchten Tab an.",
+                "Schaltfläche „Vorheriger besuchter Tab“ anzeigen",
+                "Zeigt im Navigator eine Schaltfläche für den vorherigen besuchten Tab an.",
+                "Schaltfläche „Nächster besuchter Tab“ anzeigen",
+                "Zeigt im Navigator eine Schaltfläche für den nächsten besuchten Tab an.",
+                "Vorheriger besuchter Tab",
+                "Wechselt zum vorherigen Tab in der Besuchschronik.",
+                "Nächster besuchter Tab",
+                "Wechselt zum nächsten Tab in der Besuchschronik."
+            ),
+            fr: th(
+                "Revenir à l’onglet visité précédent",
+                "Aller à l’onglet visité suivant",
+                "Clic droit ou dérouler pour afficher l’historique",
+                "Onglet précédent",
+                "Onglet suivant",
+                "Aller à cet onglet",
+                "Onglet actuel",
+                "Afficher « Onglet visité précédent » dans la barre",
+                "Affiche dans la barre d’outils un bouton pour revenir à l’onglet visité précédent.",
+                "Afficher « Onglet visité suivant » dans la barre",
+                "Affiche dans la barre d’outils un bouton pour aller à l’onglet visité suivant.",
+                "Afficher « Onglet visité précédent »",
+                "Affiche un bouton pour l’onglet visité précédent dans le navigateur.",
+                "Afficher « Onglet visité suivant »",
+                "Affiche un bouton pour l’onglet visité suivant dans le navigateur.",
+                "Onglet visité précédent",
+                "Bascule vers l’onglet précédent dans l’historique des visites.",
+                "Onglet visité suivant",
+                "Bascule vers l’onglet suivant dans l’historique des visites."
+            ),
+            "es-ES": th(
+                "Ir a la pestaña visitada anterior",
+                "Ir a la pestaña visitada siguiente",
+                "Clic derecho o deslizar abajo para ver el historial",
+                "Pestaña anterior",
+                "Pestaña siguiente",
+                "Ir a esta pestaña",
+                "Pestaña actual",
+                "Mostrar «Pestaña visitada anterior» en la barra",
+                "Muestra en la barra del navegador el botón para volver a la pestaña visitada anterior.",
+                "Mostrar «Pestaña visitada siguiente» en la barra",
+                "Muestra en la barra del navegador el botón para ir a la pestaña visitada siguiente.",
+                "Mostrar «Pestaña visitada anterior»",
+                "Muestra el botón para volver a la pestaña visitada anterior en el navegador.",
+                "Mostrar «Pestaña visitada siguiente»",
+                "Muestra el botón para ir a la pestaña visitada siguiente en el navegador.",
+                "Pestaña visitada anterior",
+                "Cambia a la pestaña anterior en el historial de visitas.",
+                "Pestaña visitada siguiente",
+                "Cambia a la pestaña siguiente en el historial de visitas."
+            ),
+            "pt-BR": th(
+                "Voltar para a aba visitada anterior",
+                "Avançar para a próxima aba visitada",
+                "Clique direito ou puxe para baixo para ver o histórico",
+                "Aba anterior",
+                "Próxima aba",
+                "Ir para esta aba",
+                "Aba atual",
+                "Mostrar “Aba visitada anterior” na barra",
+                "Exibe na barra do navegador um botão para voltar à aba visitada anterior.",
+                "Mostrar “Próxima aba visitada” na barra",
+                "Exibe na barra do navegador um botão para ir à próxima aba visitada.",
+                "Mostrar “Aba visitada anterior”",
+                "Exibe um botão para voltar à aba visitada anterior no topo do navegador.",
+                "Mostrar “Próxima aba visitada”",
+                "Exibe um botão para avançar à próxima aba visitada no topo do navegador.",
+                "Voltar à aba visitada anterior",
+                "Alterna para a aba anterior no histórico de visitas.",
+                "Avançar à próxima aba visitada",
+                "Alterna para a próxima aba no histórico de visitas."
+            ),
+            "pt-PT": th(
+                "Voltar ao separador visitado anterior",
+                "Avançar para o separador visitado seguinte",
+                "Clique direito ou puxe para mostrar o histórico",
+                "Separador anterior",
+                "Separador seguinte",
+                "Ir para este separador",
+                "Separador atual",
+                "Mostrar «Separador visitado anterior» na barra",
+                "Apresenta na barra do navegador um botão para voltar ao separador visitado anterior.",
+                "Mostrar «Separador visitado seguinte» na barra",
+                "Apresenta na barra do navegador um botão para ir ao separador visitado seguinte.",
+                "Mostrar «Separador visitado anterior»",
+                "Apresenta um botão para voltar ao separador visitado anterior no topo do navegador.",
+                "Mostrar «Separador visitado seguinte»",
+                "Apresenta um botão para avançar ao separador visitado seguinte no topo do navegador.",
+                "Separador visitado anterior",
+                "Muda para o separador anterior no histórico de visitas.",
+                "Separador visitado seguinte",
+                "Muda para o separador seguinte no histórico de visitas."
+            ),
+            it: th(
+                "Torna alla scheda visitata precedente",
+                "Vai alla scheda visitata successiva",
+                "Clic destro o trascina giù per mostrare la cronologia",
+                "Scheda precedente",
+                "Scheda successiva",
+                "Vai a questa scheda",
+                "Scheda attuale",
+                "Mostra «Scheda visitata precedente» nella barra",
+                "Mostra nella barra degli strumenti il pulsante per la scheda visitata precedente.",
+                "Mostra «Scheda visitata successiva» nella barra",
+                "Mostra nella barra degli strumenti il pulsante per la scheda visitata successiva.",
+                "Mostra «Scheda visitata precedente»",
+                "Mostra nel pannello di navigazione il pulsante per la scheda visitata precedente.",
+                "Mostra «Scheda visitata successiva»",
+                "Mostra nel pannello di navigazione il pulsante per la scheda visitata successiva.",
+                "Scheda visitata precedente",
+                "Passa alla scheda precedente nella cronologia delle visite.",
+                "Scheda visitata successiva",
+                "Passa alla scheda successiva nella cronologia delle visite."
+            ),
+            ru: th(
+                "Перейти к предыдущей посещённой вкладке",
+                "Перейти к следующей посещённой вкладке",
+                "ПКМ или потяните вниз для показа истории",
+                "Предыдущая вкладка",
+                "Следующая вкладка",
+                "Перейти на эту вкладку",
+                "Текущая вкладка",
+                "Показывать «Предыдущая посещённая вкладка» на панели",
+                "Показывает кнопку перехода к предыдущей посещённой вкладке на панели браузера.",
+                "Показывать «Следующая посещённая вкладка» на панели",
+                "Показывает кнопку перехода к следующей посещённой вкладке на панели браузера.",
+                "Показывать «Предыдущая посещённая вкладка»",
+                "Показывает кнопку предыдущей посещённой вкладки в верхней панели навигатора.",
+                "Показывать «Следующая посещённая вкладка»",
+                "Показывает кнопку следующей посещённой вкладки в верхней панели навигатора.",
+                "Предыдущая посещённая вкладка",
+                "Переключиться к предыдущей вкладке в истории посещений.",
+                "Следующая посещённая вкладка",
+                "Переключиться к следующей вкладке в истории посещений."
+            ),
+            uk: th(
+                "Повернутися до попередньої відвіданої вкладки",
+                "Перейти до наступної відвіданої вкладки",
+                "ПКМ або потягніть вниз, щоб показати історію",
+                "Попередня вкладка",
+                "Наступна вкладка",
+                "Перейти на цю вкладку",
+                "Поточна вкладка",
+                "Показувати «Попередня відвідана вкладка» на панелі",
+                "Показує кнопку переходу до попередньої відвіданої вкладки на панелі інструментів.",
+                "Показувати «Наступна відвідана вкладка» на панелі",
+                "Показує кнопку переходу до наступної відвіданої вкладки на панелі інструментів.",
+                "Показувати «Попередня відвідана вкладка»",
+                "Показує кнопку попередньої відвіданої вкладки у верхній панелі навігатора.",
+                "Показувати «Наступна відвідана вкладка»",
+                "Показує кнопку наступної відвіданої вкладки у верхній панелі навігатора.",
+                "Попередня відвідана вкладка",
+                "Перейти до попередньої вкладки в історії відвідувань.",
+                "Наступна відвідана вкладка",
+                "Перейти до наступної вкладки в історії відвідувань."
+            ),
+            pl: th(
+                "Przejdź do poprzedniej odwiedzonej karty",
+                "Przejdź do następnej odwiedzonej karty",
+                "Kliknij prawym lub przeciągnij w dół, aby pokazać historię",
+                "Poprzednia karta",
+                "Następna karta",
+                "Przejdź do tej karty",
+                "Bieżąca karta",
+                "Pokaż „Poprzednia odwiedzona karta” na pasku",
+                "Wyświetla przycisk poprzedniej odwiedzonej karty na pasku narzędzi.",
+                "Pokaż „Następna odwiedzona karta” na pasku",
+                "Wyświetla przycisk następnej odwiedzonej karty na pasku narzędzi.",
+                "Pokaż „Poprzednia odwiedzona karta”",
+                "Wyświetla przycisk poprzedniej odwiedzonej karty na górnym pasku nawigatora.",
+                "Pokaż „Następna odwiedzona karta”",
+                "Wyświetla przycisk następnej odwiedzonej karty na górnym pasku nawigatora.",
+                "Poprzednia odwiedzona karta",
+                "Przełącza na poprzednią kartę w historii odwiedzin.",
+                "Następna odwiedzona karta",
+                "Przełącza na następną kartę w historii odwiedzin."
+            ),
+            nl: th(
+                "Terug naar vorige bezochte tab",
+                "Vooruit naar volgende bezochte tab",
+                "Rechtsklik of sleep omlaag voor geschiedenis",
+                "Vorige tab",
+                "Volgende tab",
+                "Ga naar deze tab",
+                "Huidige tab",
+                "‘Vorige bezochte tab’ tonen in werkbalk",
+                "Toont een knop in de werkbalk om naar de vorige bezochte tab terug te gaan.",
+                "‘Volgende bezochte tab’ tonen in werkbalk",
+                "Toont een knop in de werkbalk om naar de volgende bezochte tab te gaan.",
+                "‘Vorige bezochte tab’ tonen",
+                "Toont een knop voor de vorige bezochte tab in de navigator.",
+                "‘Volgende bezochte tab’ tonen",
+                "Toont een knop voor de volgende bezochte tab in de navigator.",
+                "Vorige bezochte tab",
+                "Schakelt naar de vorige tab in de bezoekgeschiedenis.",
+                "Volgende bezochte tab",
+                "Schakelt naar de volgende tab in de bezoekgeschiedenis."
+            ),
+            tr: th(
+                "Önceki ziyaret edilen sekmeye dön",
+                "Sonraki ziyaret edilen sekmeye git",
+                "Geçmişi görmek için sağ tıklayın veya aşağı çekin",
+                "Önceki sekme",
+                "Sonraki sekme",
+                "Bu sekmeye geç",
+                "Geçerli sekme",
+                "Araç çubuğunda “Önceki ziyaret edilen sekme”yi göster",
+                "Tarayıcı araç çubuğunda önceki ziyaret edilen sekmeye dönüş düğmesini gösterir.",
+                "Araç çubuğunda “Sonraki ziyaret edilen sekme”yi göster",
+                "Tarayıcı araç çubuğunda sonraki ziyaret edilen sekmeye geçiş düğmesini gösterir.",
+                "“Önceki ziyaret edilen sekme” düğmesini göster",
+                "Gezgin üst çubuğunda önceki ziyaret edilen sekme düğmesini gösterir.",
+                "“Sonraki ziyaret edilen sekme” düğmesini göster",
+                "Gezgin üst çubuğunda sonraki ziyaret edilen sekme düğmesini gösterir.",
+                "Önceki ziyaret edilen sekmeye dön",
+                "Ziyaret geçmişindeki önceki sekmeye geçer.",
+                "Sonraki ziyaret edilen sekmeye git",
+                "Ziyaret geçmişindeki sonraki sekmeye geçer."
+            ),
+            vi: th(
+                "Quay lại thẻ đã truy cập trước đó",
+                "Tiến tới thẻ đã truy cập tiếp theo",
+                "Nhấp chuột phải hoặc kéo xuống để xem lịch sử",
+                "Thẻ trước đó",
+                "Thẻ tiếp theo",
+                "Chuyển tới thẻ này",
+                "Thẻ hiện tại",
+                "Hiện nút «Thẻ đã truy cập trước» trên thanh công cụ",
+                "Hiển thị nút quay lại thẻ đã truy cập trước đó trên thanh công cụ trình duyệt.",
+                "Hiện nút «Thẻ đã truy cập tiếp» trên thanh công cụ",
+                "Hiển thị nút đi tới thẻ đã truy cập tiếp theo trên thanh công cụ trình duyệt.",
+                "Hiện nút «Thẻ đã truy cập trước»",
+                "Hiển thị nút quay lại thẻ đã truy cập trước trên thanh đầu bảng điều hướng.",
+                "Hiện nút «Thẻ đã truy cập tiếp»",
+                "Hiển thị nút đi tới thẻ đã truy cập tiếp trên thanh đầu bảng điều hướng.",
+                "Quay lại thẻ đã truy cập trước đó",
+                "Chuyển sang thẻ trước đó trong lịch sử truy cập.",
+                "Tiến tới thẻ đã truy cập tiếp theo",
+                "Chuyển sang thẻ tiếp theo trong lịch sử truy cập."
+            ),
+            id: th(
+                "Kembali ke tab yang dikunjungi sebelumnya",
+                "Maju ke tab yang dikunjungi berikutnya",
+                "Klik kanan atau tarik ke bawah untuk melihat riwayat",
+                "Tab sebelumnya",
+                "Tab berikutnya",
+                "Buka tab ini",
+                "Tab saat ini",
+                "Tampilkan “Tab dikunjungi sebelumnya” di bilah alat",
+                "Menampilkan tombol ke tab yang dikunjungi sebelumnya di bilah alat peramban.",
+                "Tampilkan “Tab dikunjungi berikutnya” di bilah alat",
+                "Menampilkan tombol ke tab yang dikunjungi berikutnya di bilah alat peramban.",
+                "Tampilkan tombol “Tab dikunjungi sebelumnya”",
+                "Menampilkan tombol ke tab yang dikunjungi sebelumnya di bilah atas navigator.",
+                "Tampilkan tombol “Tab dikunjungi berikutnya”",
+                "Menampilkan tombol ke tab yang dikunjungi berikutnya di bilah atas navigator.",
+                "Ke tab yang dikunjungi sebelumnya",
+                "Beralih ke tab sebelumnya dalam riwayat kunjungan.",
+                "Ke tab yang dikunjungi berikutnya",
+                "Beralih ke tab berikutnya dalam riwayat kunjungan."
+            ),
+            th: th(
+                "ย้อนกลับไปยังแท็บที่เข้าชมก่อนหน้า",
+                "ไปยังแท็บที่เข้าชมถัดไป",
+                "คลิกขวาหรือดึงลงเพื่อแสดงประวัติ",
+                "แท็บก่อนหน้า",
+                "แท็บถัดไป",
+                "ไปยังแท็บนี้",
+                "แท็บปัจจุบัน",
+                "แสดงปุ่มแท็บที่เข้าชมก่อนหน้าบนแถบเครื่องมือ",
+                "แสดงปุ่มย้อนกลับไปยังแท็บที่เข้าชมก่อนหน้าบนแถบเครื่องมือเบราว์เซอร์",
+                "แสดงปุ่มแท็บที่เข้าชมถัดไปบนแถบเครื่องมือ",
+                "แสดงปุ่มไปยังแท็บที่เข้าชมถัดไปบนแถบเครื่องมือเบราว์เซอร์",
+                "แสดงปุ่มแท็บที่เข้าชมก่อนหน้า",
+                "แสดงปุ่มย้อนกลับไปยังแท็บที่เข้าชมก่อนหน้าบนแถบด้านบนของตัวนำทาง",
+                "แสดงปุ่มแท็บที่เข้าชมถัดไป",
+                "แสดงปุ่มไปยังแท็บที่เข้าชมถัดไปบนแถบด้านบนของตัวนำทาง",
+                "กลับไปยังแท็บที่เข้าชมก่อนหน้า",
+                "สลับไปยังแท็บก่อนหน้าในประวัติการเข้าชม",
+                "ไปยังแท็บที่เข้าชมถัดไป",
+                "สลับไปยังแท็บถัดไปในประวัติการเข้าชม"
+            ),
+            ar: th(
+                "العودة إلى علامة التبويب التي تمت زيارتها سابقًا",
+                "الانتقال إلى علامة التبويب التي تمت زيارتها تاليًا",
+                "انقر بزر الفأرة الأيمن أو اسحب للأسفل لعرض السجل",
+                "التبويب السابق",
+                "التبويب التالي",
+                "الانتقال إلى علامة التبويب هذه",
+                "علامة التبويب الحالية",
+                "إظهار زر التبويب المزار سابقًا في الشريط",
+                "يعرض زر العودة إلى علامة التبويب التي تمت زيارتها سابقًا في شريط الأدوات.",
+                "إظهار زر التبويب المزار تاليًا في الشريط",
+                "يعرض زر الانتقال إلى علامة التبويب التي تمت زيارتها تاليًا في شريط الأدوات.",
+                "إظهار زر التبويب المزار سابقًا",
+                "يعرض زر العودة إلى علامة التبويب المزارة سابقًا في الشريط العلوي للوحة.",
+                "إظهار زر التبويب المزار تاليًا",
+                "يعرض زر الانتقال إلى علامة التبويب المزارة تاليًا في الشريط العلوي للوحة.",
+                "العودة إلى التبويب المزار سابقًا",
+                "التبديل إلى علامة التبويب السابقة في سجل الزيارات.",
+                "الانتقال إلى التبويب المزار تاليًا",
+                "التبديل إلى علامة التبويب التالية في سجل الزيارات."
+            ),
+            fa: th(
+                "بازگشت به زبانه بازدیدشده قبلی",
+                "رفتن به زبانه بازدیدشده بعدی",
+                "برای نمایش تاریخچه کلیک راست کنید یا به پایین بکشید",
+                "زبانه قبلی",
+                "زبانه بعدی",
+                "پرش به این زبانه",
+                "زبانه فعلی",
+                "نمایش دکمه زبانه بازدیدشده قبلی در نوار ابزار",
+                "دکمه بازگشت به زبانه بازدیدشده قبلی را در نوار ابزار نمایش می‌دهد.",
+                "نمایش دکمه زبانه بازدیدشده بعدی در نوار ابزار",
+                "دکمه رفتن به زبانه بازدیدشده بعدی را در نوار ابزار نمایش می‌دهد.",
+                "نمایش دکمه زبانه بازدیدشده قبلی",
+                "دکمه زبانه بازدیدشده قبلی را در نوار بالای ناوبر نمایش می‌دهد.",
+                "نمایش دکمه زبانه بازدیدشده بعدی",
+                "دکمه زبانه بازدیدشده بعدی را در نوار بالای ناوبر نمایش می‌دهد.",
+                "بازگشت به زبانه بازدیدشده قبلی",
+                "جابه‌جایی به زبانه قبلی در تاریخچه بازدید.",
+                "رفتن به زبانه بازدیدشده بعدی",
+                "جابه‌جایی به زبانه بعدی در تاریخچه بازدید."
+            ),
+            he: th(
+                "חזרה ללשונית שבה ביקרת קודם",
+                "מעבר ללשונית שבה ביקרת לאחר מכן",
+                "לחיצה ימנית או משיכה מטה להצגת ההיסטוריה",
+                "הלשונית הקודמת",
+                "הלשונית הבאה",
+                "מעבר ללשונית זו",
+                "הלשונית הנוכחית",
+                "הצג «לשונית שביקרת בה קודם» בסרגל הכלים",
+                "מציג בסרגל הכלים כפתור לחזרה ללשונית שבה ביקרת קודם.",
+                "הצג «לשונית שביקרת בה בהמשך» בסרגל הכלים",
+                "מציג בסרגל הכלים כפתור למעבר ללשונית הבאה בהיסטוריית הביקורים.",
+                "הצג «לשונית שביקרת בה קודם»",
+                "מציג בראש חלונית הניווט כפתור ללשונית הקודמת בהיסטוריית הביקורים.",
+                "הצג «לשונית שביקרת בה בהמשך»",
+                "מציג בראש חלונית הניווט כפתור ללשונית הבאה בהיסטוריית הביקורים.",
+                "חזרה ללשונית שבה ביקרת קודם",
+                "מעבר ללשונית הקודמת בהיסטוריית הביקורים.",
+                "מעבר ללשונית הבאה בהיסטוריית הביקורים",
+                "מעבר ללשונית הבאה בהיסטוריית הביקורים."
+            ),
+            cs: th(
+                "Přejít na předchozí navštívený panel",
+                "Přejít na další navštívený panel",
+                "Kliknutím pravým nebo tažením dolů zobrazíte historii",
+                "Předchozí panel",
+                "Další panel",
+                "Přejít na tento panel",
+                "Aktuální panel",
+                "Zobrazit „Předchozí navštívený panel“ na liště",
+                "Zobrazí na liště tlačítko pro návrat na předchozí navštívený panel.",
+                "Zobrazit „Další navštívený panel“ na liště",
+                "Zobrazí na liště tlačítko pro přechod na další navštívený panel.",
+                "Zobrazit „Předchozí navštívený panel“",
+                "Zobrazí tlačítko předchozího navštíveného panelu v horní liště navigátoru.",
+                "Zobrazit „Další navštívený panel“",
+                "Zobrazí tlačítko dalšího navštíveného panelu v horní liště navigátoru.",
+                "Předchozí navštívený panel",
+                "Přepne na předchozí panel v historii návštěv.",
+                "Další navštívený panel",
+                "Přepne na další panel v historii návštěv."
+            ),
+            sk: th(
+                "Prejsť na predchádzajúcu navštívenú kartu",
+                "Prejsť na ďalšiu navštívenú kartu",
+                "Kliknutím pravým alebo potiahnutím nadol zobrazíte históriu",
+                "Predchádzajúca karta",
+                "Ďalšia karta",
+                "Prejsť na túto kartu",
+                "Aktuálna karta",
+                "Zobraziť „Predchádzajúca navštívená karta“ na paneli",
+                "Zobrazí na paneli nástrojov tlačidlo pre návrat na predchádzajúcu navštívenú kartu.",
+                "Zobraziť „Ďalšia navštívená karta“ na paneli",
+                "Zobrazí na paneli nástrojov tlačidlo pre prechod na ďalšiu navštívenú kartu.",
+                "Zobraziť „Predchádzajúca navštívená karta“",
+                "Zobrazí tlačidlo predchádzajúcej navštívenej karty v hornom paneli navigátora.",
+                "Zobraziť „Ďalšia navštívená karta“",
+                "Zobrazí tlačidlo ďalšej navštívenej karty v hornom paneli navigátora.",
+                "Predchádzajúca navštívená karta",
+                "Prepne na predchádzajúcu kartu v histórii návštev.",
+                "Ďalšia navštívená karta",
+                "Prepne na ďalšiu kartu v histórii návštev."
+            ),
+            hu: th(
+                "Ugrás az előző meglátogatott lapra",
+                "Ugrás a következő meglátogatott lapra",
+                "Jobb kattintás vagy lehúzás az előzményekhez",
+                "Előző lap",
+                "Következő lap",
+                "Ugrás erre a lapra",
+                "Jelenlegi lap",
+                "„Előző meglátogatott lap” az eszköztáron",
+                "Megjeleníti az előző meglátogatott lap gombot a böngésző eszköztárán.",
+                "„Következő meglátogatott lap” az eszköztáron",
+                "Megjeleníti a következő meglátogatott lap gombot a böngésző eszköztárán.",
+                "„Előző meglátogatott lap” megjelenítése",
+                "Megjeleníti az előző meglátogatott lap gombot a navigátor felső sávján.",
+                "„Következő meglátogatott lap” megjelenítése",
+                "Megjeleníti a következő meglátogatott lap gombot a navigátor felső sávján.",
+                "Előző meglátogatott lap",
+                "Váltás az előző lapra a látogatási előzményekben.",
+                "Következő meglátogatott lap",
+                "Váltás a következő lapra a látogatási előzményekben."
+            ),
+            ro: th(
+                "Înapoi la fila vizitată anterior",
+                "Înainte la fila vizitată următoare",
+                "Clic dreapta sau trage în jos pentru istoric",
+                "Fila anterioară",
+                "Fila următoare",
+                "Mergi la această filă",
+                "Fila curentă",
+                "Afișează «Fila vizitată anterior» în bară",
+                "Afișează butonul pentru fila vizitată anterior în bara de instrumente.",
+                "Afișează «Fila vizitată următoare» în bară",
+                "Afișează butonul pentru fila vizitată următoare în bara de instrumente.",
+                "Afișează «Fila vizitată anterior»",
+                "Afișează butonul pentru fila vizitată anterior în bara de sus a navigatorului.",
+                "Afișează «Fila vizitată următoare»",
+                "Afișează butonul pentru fila vizitată următoare în bara de sus a navigatorului.",
+                "Fila vizitată anterior",
+                "Comută la fila anterioară din istoricul vizitelor.",
+                "Fila vizitată următoare",
+                "Comută la fila următoare din istoricul vizitelor."
+            ),
+            bg: th(
+                "Назад към предишния посетен раздел",
+                "Напред към следващия посетен раздел",
+                "Десен бутон или плъзнете надолу за история",
+                "Предишен раздел",
+                "Следващ раздел",
+                "Към този раздел",
+                "Текущ раздел",
+                "Показване на „Предишен посетен раздел“ в лентата",
+                "Показва бутон за връщане към предишния посетен раздел в лентата с инструменти.",
+                "Показване на „Следващ посетен раздел“ в лентата",
+                "Показва бутон за преминаване към следващия посетен раздел в лентата с инструменти.",
+                "Показване на „Предишен посетен раздел“",
+                "Показва бутона за предишен посетен раздел в горната лента на навигатора.",
+                "Показване на „Следващ посетен раздел“",
+                "Показва бутона за следващ посетен раздел в горната лента на навигатора.",
+                "Предишен посетен раздел",
+                "Превключва към предишния раздел в историята на посещенията.",
+                "Следващ посетен раздел",
+                "Превключва към следващия раздел в историята на посещенията."
+            ),
+            da: th(
+                "Gå tilbage til forrige besøgte fane",
+                "Gå frem til næste besøgte fane",
+                "Højreklik eller træk ned for at vise historik",
+                "Forrige fane",
+                "Næste fane",
+                "Skift til denne fane",
+                "Aktuel fane",
+                "Vis “Forrige besøgte fane” i værktøjslinjen",
+                "Viser knappen til forrige besøgte fane i browserens værktøjslinje.",
+                "Vis “Næste besøgte fane” i værktøjslinjen",
+                "Viser knappen til næste besøgte fane i browserens værktøjslinje.",
+                "Vis “Forrige besøgte fane”",
+                "Viser knappen til forrige besøgte fane i navigatorens øverste linje.",
+                "Vis “Næste besøgte fane”",
+                "Viser knappen til næste besøgte fane i navigatorens øverste linje.",
+                "Forrige besøgte fane",
+                "Skifter til forrige fane i besøgshistorikken.",
+                "Næste besøgte fane",
+                "Skifter til næste fane i besøgshistorikken."
+            ),
+            "sv-SE": th(
+                "Gå tillbaka till föregående besökta flik",
+                "Gå framåt till nästa besökta flik",
+                "Högerklicka eller dra nedåt för att visa historik",
+                "Föregående flik",
+                "Nästa flik",
+                "Hoppa till den här fliken",
+                "Aktuell flik",
+                "Visa ”Föregående besökta flik” i verktygsfältet",
+                "Visar knappen för föregående besökta flik i webbläsarens verktygsfält.",
+                "Visa ”Nästa besökta flik” i verktygsfältet",
+                "Visar knappen för nästa besökta flik i webbläsarens verktygsfält.",
+                "Visa ”Föregående besökta flik”",
+                "Visar knappen för föregående besökta flik i navigatorns övre fält.",
+                "Visa ”Nästa besökta flik”",
+                "Visar knappen för nästa besökta flik i navigatorns övre fält.",
+                "Föregående besökta flik",
+                "Växlar till föregående flik i besökshistoriken.",
+                "Nästa besökta flik",
+                "Växlar till nästa flik i besökshistoriken."
+            ),
+            nb: th(
+                "Gå tilbake til forrige besøkte fane",
+                "Gå frem til neste besøkte fane",
+                "Høyreklikk eller dra ned for å vise historikk",
+                "Forrige fane",
+                "Neste fane",
+                "Hopp til denne fanen",
+                "Gjeldende fane",
+                "Vis «Forrige besøkte fane» i verktøylinjen",
+                "Viser knappen for forrige besøkte fane i nettleserens verktøylinje.",
+                "Vis «Neste besøkte fane» i verktøylinjen",
+                "Viser knappen for neste besøkte fane i nettleserens verktøylinje.",
+                "Vis «Forrige besøkte fane»",
+                "Viser knappen for forrige besøkte fane i navigatorens topplinje.",
+                "Vis «Neste besøkte fane»",
+                "Viser knappen for neste besøkte fane i navigatorens topplinje.",
+                "Forrige besøkte fane",
+                "Bytter til forrige fane i besøkshistorikken.",
+                "Neste besøkte fane",
+                "Bytter til neste fane i besøkshistorikken."
+            ),
+            "nn-NO": th(
+                "Gå tilbake til førre besøkte fane",
+                "Gå fram til neste besøkte fane",
+                "Høgreklikk eller dra ned for å vise historikk",
+                "Førre fane",
+                "Neste fane",
+                "Hopp til denne fana",
+                "Gjeldande fane",
+                "Vis «Førre besøkte fane» i verktøylinja",
+                "Viser knappen for førre besøkte fane i verktøylinja til nettlesaren.",
+                "Vis «Neste besøkte fane» i verktøylinja",
+                "Viser knappen for neste besøkte fane i verktøylinja til nettlesaren.",
+                "Vis «Førre besøkte fane»",
+                "Viser knappen for førre besøkte fane i topplinja til navigatoren.",
+                "Vis «Neste besøkte fane»",
+                "Viser knappen for neste besøkte fane i topplinja til navigatoren.",
+                "Førre besøkte fane",
+                "Byter til førre fane i besøkshistorikken.",
+                "Neste besøkte fane",
+                "Byter til neste fane i besøkshistorikken."
+            ),
+            fi: th(
+                "Siirry edelliseen avattuun välilehteen",
+                "Siirry seuraavaan avattuun välilehteen",
+                "Näytä historia napsauttamalla hiiren oikealla tai vetämällä alas",
+                "Edellinen välilehti",
+                "Seuraava välilehti",
+                "Siirry tähän välilehteen",
+                "Nykyinen välilehti",
+                "Näytä ”Edellinen avattu välilehti” työkalupalkissa",
+                "Näyttää edellisen avatun välilehden painikkeen selaimen työkalupalkissa.",
+                "Näytä ”Seuraava avattu välilehti” työkalupalkissa",
+                "Näyttää seuraavan avatun välilehden painikkeen selaimen työkalupalkissa.",
+                "Näytä ”Edellinen avattu välilehti”",
+                "Näyttää edellisen avatun välilehden painikkeen navigaattorin yläpalkissa.",
+                "Näytä ”Seuraava avattu välilehti”",
+                "Näyttää seuraavan avatun välilehden painikkeen navigaattorin yläpalkissa.",
+                "Edellinen vierailtu välilehti",
+                "Vaihtaa vierailuhistorian edelliseen välilehteen.",
+                "Seuraava vierailtu välilehti",
+                "Vaihtaa vierailuhistorian seuraavaan välilehteen."
+            ),
+            et: th(
+                "Liigu eelmisele külastatud kaardile",
+                "Liigu järgmisele külastatud kaardile",
+                "Ajaloo kuvamiseks paremklõpsa või lohista alla",
+                "Eelmine kaart",
+                "Järgmine kaart",
+                "Hüppa sellele kaardile",
+                "Praegune kaart",
+                "Kuva tööriistaribal „Eelmine külastatud kaart”",
+                "Kuvab brauseri tööriistaribal eelmise külastatud kaardi nupu.",
+                "Kuva tööriistaribal „Järgmine külastatud kaart”",
+                "Kuvab brauseri tööriistaribal järgmise külastatud kaardi nupu.",
+                "Kuva „Eelmine külastatud kaart”",
+                "Kuvab eelmise külastatud kaardi nupu navigaatori ülaribal.",
+                "Kuva „Järgmine külastatud kaart”",
+                "Kuvab järgmise külastatud kaardi nupu navigaatori ülaribal.",
+                "Eelmine külastatud kaart",
+                "Lülitub külastusajaloo eelmisele kaardile.",
+                "Järgmine külastatud kaart",
+                "Lülitub külastusajaloo järgmisele kaardile."
+            ),
+            lt: th(
+                "Grįžti į ankstesnę aplankytą kortelę",
+                "Pereiti į kitą aplankytą kortelę",
+                "Dešiniuoju mygtuku arba patraukę žemyn parodykite istoriją",
+                "Ankstesnė kortelė",
+                "Kita kortelė",
+                "Pereiti į šią kortelę",
+                "Dabartinė kortelė",
+                "Rodyti „Ankstesnė aplankyta kortelė“ įrankių juostoje",
+                "Rodo naršyklės įrankių juostoje grįžimo į ankstesnę aplankytą kortelę mygtuką.",
+                "Rodyti „Kita aplankyta kortelė“ įrankių juostoje",
+                "Rodo naršyklės įrankių juostoje perėjimo į kitą aplankytą kortelę mygtuką.",
+                "Rodyti „Ankstesnė aplankyta kortelė“",
+                "Rodo ankstesnės aplankytos kortelės mygtuką naršyklės viršutinėje juostoje.",
+                "Rodyti „Kita aplankyta kortelė“",
+                "Rodo kitos aplankytos kortelės mygtuką naršyklės viršutinėje juostoje.",
+                "Ankstesnė aplankyta kortelė",
+                "Perjungia į ankstesnę kortelę lankymosi istorijoje.",
+                "Kita aplankyta kortelė",
+                "Perjungia į kitą kortelę lankymosi istorijoje."
+            ),
+            el: th(
+                "Μετάβαση στην προηγούμενη επισκεφθείσα καρτέλα",
+                "Μετάβαση στην επόμενη επισκεφθείσα καρτέλα",
+                "Δεξί κλικ ή σύρσιμο κάτω για εμφάνιση ιστορικού",
+                "Προηγούμενη καρτέλα",
+                "Επόμενη καρτέλα",
+                "Μετάβαση σε αυτή την καρτέλα",
+                "Τρέχουσα καρτέλα",
+                "Εμφάνιση «Προηγούμενη επισκεφθείσα καρτέλα» στη γραμμή",
+                "Εμφανίζει στη γραμμή εργαλείων το κουμπί προηγούμενης επισκεφθείσας καρτέλας.",
+                "Εμφάνιση «Επόμενη επισκεφθείσα καρτέλα» στη γραμμή",
+                "Εμφανίζει στη γραμμή εργαλείων το κουμπί επόμενης επισκεφθείσας καρτέλας.",
+                "Εμφάνιση «Προηγούμενη επισκεφθείσα καρτέλα»",
+                "Εμφανίζει το κουμπί προηγούμενης επισκεφθείσας καρτέλας στην επάνω μπάρα πλοήγησης.",
+                "Εμφάνιση «Επόμενη επισκεφθείσα καρτέλα»",
+                "Εμφανίζει το κουμπί επόμενης επισκεφθείσας καρτέλας στην επάνω μπάρα πλοήγησης.",
+                "Προηγούμενη επισκεφθείσα καρτέλα",
+                "Μεταβαίνει στην προηγούμενη καρτέλα του ιστορικού επισκέψεων.",
+                "Επόμενη επισκεφθείσα καρτέλα",
+                "Μεταβαίνει στην επόμενη καρτέλα του ιστορικού επισκέψεων."
+            ),
+            ca: th(
+                "Torna a la pestanya visitada anterior",
+                "Ves a la pestanya visitada següent",
+                "Clic dret o arrossega avall per mostrar l’historial",
+                "Pestanya anterior",
+                "Pestanya següent",
+                "Salta a aquesta pestanya",
+                "Pestanya actual",
+                "Mostra «Pestanya visitada anterior» a la barra",
+                "Mostra el botó de pestanya visitada anterior a la barra d’eines del navegador.",
+                "Mostra «Pestanya visitada següent» a la barra",
+                "Mostra el botó de pestanya visitada següent a la barra d’eines del navegador.",
+                "Mostra «Pestanya visitada anterior»",
+                "Mostra el botó de pestanya visitada anterior a la barra superior del navegador.",
+                "Mostra «Pestanya visitada següent»",
+                "Mostra el botó de pestanya visitada següent a la barra superior del navegador.",
+                "Pestanya visitada anterior",
+                "Canvia a la pestanya anterior de l’historial de visites.",
+                "Pestanya visitada següent",
+                "Canvia a la pestanya següent de l’historial de visites."
+            ),
+            eu: th(
+                "Itzuli bisitatutako aurreko fitxara",
+                "Joan bisitatutako hurrengo fitxara",
+                "Eskuin-klik edo behera tiratu historia erakusteko",
+                "Aurreko fitxa",
+                "Hurrengo fitxa",
+                "Joan fitxa honetara",
+                "Uneko fitxa",
+                "Erakutsi «Bisitatutako aurreko fitxa» tresna-barran",
+                "Nabigatzailearen tresna-barran bisitatutako aurreko fitxara itzultzeko botoia erakusten du.",
+                "Erakutsi «Bisitatutako hurrengo fitxa» tresna-barran",
+                "Nabigatzailearen tresna-barran bisitatutako hurrengo fitxara joateko botoia erakusten du.",
+                "Erakutsi «Bisitatutako aurreko fitxa»",
+                "Nabigatzailearen goiko barran bisitatutako aurreko fitxaren botoia erakusten du.",
+                "Erakutsi «Bisitatutako hurrengo fitxa»",
+                "Nabigatzailearen goiko barran bisitatutako hurrengo fitxaren botoia erakusten du.",
+                "Bisitatutako aurreko fitxa",
+                "Bisita-historiako aurreko fitxara aldatzen du.",
+                "Bisitatutako hurrengo fitxa",
+                "Bisita-historiako hurrengo fitxara aldatzen du."
+            ),
+            bs: th(
+                "Nazad na prethodno posjećenu karticu",
+                "Naprijed na sljedeću posjećenu karticu",
+                "Desni klik ili povucite dolje za historiju",
+                "Prethodna kartica",
+                "Sljedeća kartica",
+                "Idi na ovu karticu",
+                "Trenutna kartica",
+                "Prikaži „Prethodna posjećena kartica” na traci",
+                "Prikazuje dugme za prethodno posjećenu karticu na alatnoj traci preglednika.",
+                "Prikaži „Sljedeća posjećena kartica” na traci",
+                "Prikazuje dugme za sljedeću posjećenu karticu na alatnoj traci preglednika.",
+                "Prikaži „Prethodna posjećena kartica”",
+                "Prikazuje dugme za prethodno posjećenu karticu u gornjoj traci navigatora.",
+                "Prikaži „Sljedeća posjećena kartica”",
+                "Prikazuje dugme za sljedeću posjećenu karticu u gornjoj traci navigatora.",
+                "Prethodno posjećena kartica",
+                "Prebacuje na prethodnu karticu u historiji posjeta.",
+                "Sljedeća posjećena kartica",
+                "Prebacuje na sljedeću karticu u historiji posjeta."
+            ),
+            cy: th(
+                "Nôl i’r tab blaenorol yr ymwelwyd ag ef",
+                "Ymlaen i’r tab nesaf yr ymwelwyd ag ef",
+                "Cliciwch ar y dde neu llusgwch i lawr i ddangos hanes",
+                "Tab blaenorol",
+                "Tab nesaf",
+                "Neidio i’r tab hwn",
+                "Tab presennol",
+                "Dangos “Tab ymweld blaenorol” ar y bar offer",
+                "Yn dangos botwm y tab blaenorol yr ymwelwyd ag ef ar far offer y porwr.",
+                "Dangos “Tab ymweld nesaf” ar y bar offer",
+                "Yn dangos botwm y tab nesaf yr ymwelwyd ag ef ar far offer y porwr.",
+                "Dangos “Tab ymweld blaenorol”",
+                "Yn dangos botwm y tab blaenorol yr ymwelwyd ag ef ar far uchaf y llywiwr.",
+                "Dangos “Tab ymweld nesaf”",
+                "Yn dangos botwm y tab nesaf yr ymwelwyd ag ef ar far uchaf y llywiwr.",
+                "Tab blaenorol yr ymwelwyd ag ef",
+                "Yn newid i’r tab blaenorol yn yr hanes ymweliadau.",
+                "Tab nesaf yr ymwelwyd ag ef",
+                "Yn newid i’r tab nesaf yn yr hanes ymweliadau."
+            ),
+            "ga-IE": th(
+                "Ar ais chuig an gcluaisín ar tugadh cuairt air roimhe",
+                "Ar aghaidh chuig an gcéad chluaisín eile ar tugadh cuairt air",
+                "Deaschliceáil nó tarraing anuas chun an stair a thaispeáint",
+                "Cluaisín roimhe",
+                "An chéad chluaisín eile",
+                "Léim chuig an gcluaisín seo",
+                "Cluaisín reatha",
+                "Taispeáin «Cluaisín cuairte roimhe» sa bharra",
+                "Taispeánann cnaipe an chluaisín ar tugadh cuairt air roimhe i mbarra uirlisí an bhrabhsálaí.",
+                "Taispeáin «An chéad chluaisín cuairte eile» sa bharra",
+                "Taispeánann cnaipe an chéad chluaisín eile ar tugadh cuairt air i mbarra uirlisí an bhrabhsálaí.",
+                "Taispeáin «Cluaisín cuairte roimhe»",
+                "Taispeánann cnaipe an chluaisín ar tugadh cuairt air roimhe i mbarra barr an loingseora.",
+                "Taispeáin «An chéad chluaisín cuairte eile»",
+                "Taispeánann cnaipe an chéad chluaisín eile ar tugadh cuairt air i mbarra barr an loingseora.",
+                "An cluaisín ar tugadh cuairt air roimhe",
+                "Athraíonn chuig an gcluaisín roimhe i stair na gcuairteanna.",
+                "An chéad chluaisín eile ar tugadh cuairt air",
+                "Athraíonn chuig an gcéad chluaisín eile i stair na gcuairteanna."
+            ),
+            is: th(
+                "Til baka á fyrri heimsótta flipa",
+                "Áfram á næsta heimsótta flipa",
+                "Hægrismelltu eða dragðu niður til að sýna feril",
+                "Fyrri flipi",
+                "Næsti flipi",
+                "Hoppa á þennan flipa",
+                "Núverandi flipi",
+                "Sýna „Fyrri heimsótti flipi“ á tækjastiku",
+                "Sýnir hnapp fyrir fyrri heimsótta flipa á tækjastiku vafrans.",
+                "Sýna „Næsti heimsótti flipi“ á tækjastiku",
+                "Sýnir hnapp fyrir næsta heimsótta flipa á tækjastiku vafrans.",
+                "Sýna „Fyrri heimsótti flipi“",
+                "Sýnir hnapp fyrir fyrri heimsótta flipa efst á flipaleiðsögn.",
+                "Sýna „Næsti heimsótti flipi“",
+                "Sýnir hnapp fyrir næsta heimsótta flipa efst á flipaleiðsögn.",
+                "Fyrri heimsótti flipi",
+                "Skiptir yfir á fyrri flipa í heimsóknarferlinum.",
+                "Næsti heimsótti flipi",
+                "Skiptir yfir á næsta flipa í heimsóknarferlinum."
+            ),
+        };
+
+        const TAB_SORT_BASE_EN = {
+            createdDesc: "By creation time (newest first)",
+            createdAsc: "By creation time (oldest first)",
+            accessedDesc: "By last access time (recent first)",
+            accessedAsc: "By last access time (oldest first)",
+            viewsDesc: "By visit count (most first)",
+            createdDescShort: "Created: newest first",
+            createdAscShort: "Created: oldest first",
+            accessedDescShort: "Last accessed: recent first",
+            accessedAscShort: "Last accessed: oldest first",
+            viewsDescShort: "Visits: most first",
+            viewCountBadgeFmt: "{n}x",
+            viewCountTooltipFmt: "Visits: {n}",
+            viewCountWindowTitle: "Visit count timeframe",
+            viewCountWindowDesc: "Visit counts are kept for up to 7 days.",
+            viewWindowOptions: {
+                "1h": "Past 1 hour",
+                "1d": "Past 1 day",
+                "3d": "Past 3 days",
+                "7d": "Past 7 days (default)",
+            },
+            autoSortByViewCountTitle: "Auto-sort tabs by visit count",
+            autoSortByViewCountDesc: "When enabled, tabs automatically move upward whenever their visit-count ranking rises within the selected timeframe.",
+            menuSubmenu: "Sort tabs",
+            viewMenuSubmenu: "View tabs",
+            viewMenuHeading: "View tabs by",
+            viewTreeReset: "Return to tree view",
+            viewTipPrimary: "View tabs: {mode}",
+            viewTipActivePrimary: "Viewing tabs: {mode} (click for tree)",
+            viewTipSecondary: "Right-click or pull down to pick order",
+            barPrefix: "View: {mode}",
+            closeTab: "Close tab",
+            sortSuccessFmt: "Sorted {n} tabs: {mode}",
+            sortEmpty: "At least 2 normal tabs are required to sort.",
+        };
+
+        const ts = (
+            createdDesc,
+            createdAsc,
+            accessedDesc,
+            accessedAsc,
+            createdDescShort,
+            createdAscShort,
+            accessedDescShort,
+            accessedAscShort,
+            menuSubmenu,
+            viewMenuHeading,
+            viewTreeReset,
+            viewTipPrimary,
+            viewTipActivePrimary,
+            viewTipSecondary,
+            barPrefix,
+            closeTab,
+            sortSuccessFmt,
+            sortEmpty
+        ) => ({
+            createdDesc,
+            createdAsc,
+            accessedDesc,
+            accessedAsc,
+            createdDescShort,
+            createdAscShort,
+            accessedDescShort,
+            accessedAscShort,
+            menuSubmenu,
+            viewMenuHeading,
+            viewTreeReset,
+            viewTipPrimary,
+            viewTipActivePrimary,
+            viewTipSecondary,
+            barPrefix,
+            closeTab,
+            sortSuccessFmt,
+            sortEmpty,
+        });
+
+        const TAB_SORT_LOCALE_OVERRIDES = {
+            "en-US": TAB_SORT_BASE_EN,
+            "en-GB": TAB_SORT_BASE_EN,
+            "zh-CN": ts(
+                "按创建时间（最新在前）",
+                "按创建时间（最早在前）",
+                "按上次访问时间（最近在前）",
+                "按上次访问时间（最早在前）",
+                "创建时间 · 最新在前",
+                "创建时间 · 最早在前",
+                "上次访问 · 最近在前",
+                "上次访问 · 最早在前",
+                "排列标签页",
+                "选择查看排序方式",
+                "恢复树形视图",
+                "查看标签页：{mode}",
+                "当前视图：{mode}（点击恢复树形）",
+                "右击或下拉选择排序方式",
+                "查看：{mode}",
+                "关闭标签页",
+                "已排列 {n} 个标签页：{mode}",
+                "当前工作区至少需要 2 个普通标签页才能排列。"
+            ),
+            "zh-TW": ts(
+                "依建立時間（最新在前）",
+                "依建立時間（最早在前）",
+                "依上次造訪時間（最近在前）",
+                "依上次造訪時間（最早在前）",
+                "建立時間 · 最新在前",
+                "建立時間 · 最早在前",
+                "上次造訪 · 最近在前",
+                "上次造訪 · 最早在前",
+                "排列分頁",
+                "選擇檢視排序方式",
+                "恢復樹狀檢視",
+                "檢視分頁：{mode}",
+                "目前檢視：{mode}（點擊恢復樹狀）",
+                "右鍵或下拉選擇排序方式",
+                "檢視：{mode}",
+                "關閉分頁",
+                "已排列 {n} 個分頁：{mode}",
+                "目前工作區至少需要 2 個一般分頁才能排列。"
+            ),
+            ja: ts(
+                "作成日時（新しい順）",
+                "作成日時（古い順）",
+                "最終アクセス（新しい順）",
+                "最終アクセス（古い順）",
+                "作成 · 新しい順",
+                "作成 · 古い順",
+                "アクセス · 新しい順",
+                "アクセス · 古い順",
+                "すべてのタブを並び替え",
+                "表示の並び順",
+                "ツリー表示に戻す",
+                "並び替え表示を切り替え：{mode}",
+                "並び替え表示：{mode}（クリックでツリーへ）",
+                "右クリックまたは引き下げで並び順を選択",
+                "表示：{mode}",
+                "タブを閉じる",
+                "{n} 個のタブを並び替えました：{mode}",
+                "並び替えるには通常タブが 2 つ以上必要です。"
+            ),
+            ko: ts(
+                "생성 시간순 (최신순)",
+                "생성 시간순 (오래된순)",
+                "마지막 방문순 (최근순)",
+                "마지막 방문순 (오래된순)",
+                "생성 · 최신순",
+                "생성 · 오래된순",
+                "방문 · 최근순",
+                "방문 · 오래된순",
+                "모든 탭 정렬",
+                "보기 정렬 기준",
+                "트리 보기로 돌아가기",
+                "시간순 보기 전환: {mode}",
+                "정렬 보기: {mode} (클릭 시 트리)",
+                "우클릭하거나 아래로 당겨 정렬 선택",
+                "정렬: {mode}",
+                "탭 닫기",
+                "{n}개 탭을 정렬했습니다: {mode}",
+                "정렬하려면 일반 탭이 2개 이상 필요합니다."
+            ),
+            de: ts(
+                "Nach Erstellungszeit (neueste zuerst)",
+                "Nach Erstellungszeit (älteste zuerst)",
+                "Nach letztem Zugriff (neueste zuerst)",
+                "Nach letztem Zugriff (älteste zuerst)",
+                "Erstellt · neueste",
+                "Erstellt · älteste",
+                "Zugriff · neueste",
+                "Zugriff · älteste",
+                "Alle Tabs sortieren",
+                "Sortieransicht wählen",
+                "Zur Baumansicht zurückkehren",
+                "Sortierte Ansicht umschalten: {mode}",
+                "Sortiert: {mode} (Klick für Baum)",
+                "Rechtsklick oder ziehen zur Sortierwahl",
+                "Sortiert: {mode}",
+                "Tab schließen",
+                "{n} Tabs sortiert: {mode}",
+                "Zum Sortieren sind mindestens 2 normale Tabs nötig."
+            ),
+            fr: ts(
+                "Par création (du plus récent)",
+                "Par création (du plus ancien)",
+                "Par dernier accès (du plus récent)",
+                "Par dernier accès (du plus ancien)",
+                "Création · récents",
+                "Création · anciens",
+                "Accès · récents",
+                "Accès · anciens",
+                "Trier tous les onglets",
+                "Afficher les onglets triés par",
+                "Revenir à la vue arborescente",
+                "Basculer la vue triée: {mode}",
+                "Vue triée : {mode} (clic pour arbre)",
+                "Clic droit ou glisser pour choisir l’ordre",
+                "Tri : {mode}",
+                "Fermer l’onglet",
+                "{n} onglets triés: {mode}",
+                "Au moins 2 onglets normaux sont requis pour trier."
+            ),
+            "es-ES": ts(
+                "Por creación (más recientes)",
+                "Por creación (más antiguas)",
+                "Por último acceso (más recientes)",
+                "Por último acceso (más antiguas)",
+                "Creación · recientes",
+                "Creación · antiguas",
+                "Acceso · recientes",
+                "Acceso · antiguas",
+                "Ordenar todas las pestañas",
+                "Ver pestañas ordenadas por",
+                "Volver a la vista en árbol",
+                "Alternar vista ordenada: {mode}",
+                "Vista ordenada: {mode} (clic para árbol)",
+                "Clic derecho o deslizar para elegir orden",
+                "Orden: {mode}",
+                "Cerrar pestaña",
+                "Se ordenaron {n} pestañas: {mode}",
+                "Se necesitan al menos 2 pestañas normales para ordenar."
+            ),
+            "pt-BR": ts(
+                "Por criação (mais recentes)",
+                "Por criação (mais antigas)",
+                "Por último acesso (mais recentes)",
+                "Por último acesso (mais antigas)",
+                "Criação · recentes",
+                "Criação · antigas",
+                "Acesso · recentes",
+                "Acesso · antigas",
+                "Ordenar todas as abas",
+                "Ver abas ordenadas por",
+                "Voltar à visualização em árvore",
+                "Alternar visualização ordenada: {mode}",
+                "Ordenado: {mode} (clique para árvore)",
+                "Clique direito ou puxe para escolher a ordem",
+                "Ordem: {mode}",
+                "Fechar aba",
+                "{n} abas ordenadas: {mode}",
+                "São necessárias pelo menos 2 abas normais para ordenar."
+            ),
+            "pt-PT": ts(
+                "Por criação (mais recentes)",
+                "Por criação (mais antigos)",
+                "Por último acesso (mais recentes)",
+                "Por último acesso (mais antigos)",
+                "Criação · recentes",
+                "Criação · antigos",
+                "Acesso · recentes",
+                "Acesso · antigos",
+                "Ordenar todos os separadores",
+                "Ver separadores ordenados por",
+                "Voltar à vista em árvore",
+                "Alternar vista ordenada: {mode}",
+                "Ordenado: {mode} (clique para árvore)",
+                "Clique direito ou puxe para escolher a ordem",
+                "Ordem: {mode}",
+                "Fechar separador",
+                "{n} separadores ordenados: {mode}",
+                "São necessários pelo menos 2 separadores normais para ordenar."
+            ),
+            it: ts(
+                "Per creazione (più recenti)",
+                "Per creazione (meno recenti)",
+                "Per ultimo accesso (più recenti)",
+                "Per ultimo accesso (meno recenti)",
+                "Creazione · recenti",
+                "Creazione · meno recenti",
+                "Accesso · recenti",
+                "Accesso · meno recenti",
+                "Ordina tutte le schede",
+                "Visualizza schede ordinate per",
+                "Torna alla vista ad albero",
+                "Attiva vista ordinata: {mode}",
+                "Vista ordinata: {mode} (clic per albero)",
+                "Clic destro o trascina giù per l’ordine",
+                "Ordine: {mode}",
+                "Chiudi scheda",
+                "{n} schede ordinate: {mode}",
+                "Servono almeno 2 schede normali per ordinare."
+            ),
+            ru: ts(
+                "По времени создания (сначала новые)",
+                "По времени создания (сначала старые)",
+                "По последнему доступу (сначала недавние)",
+                "По последнему доступу (сначала давние)",
+                "Создание · новые",
+                "Создание · старые",
+                "Доступ · недавние",
+                "Доступ · давние",
+                "Упорядочить вкладки пространства",
+                "Показать вкладки по",
+                "Вернуться к дереву",
+                "Переключить список: {mode}",
+                "Сортировка: {mode} (нажмите для дерева)",
+                "ПКМ или потяните вниз для выбора порядка",
+                "Вид: {mode}",
+                "Закрыть вкладку",
+                "Упорядочено вкладок: {n}: {mode}",
+                "Для сортировки нужно минимум 2 обычные вкладки."
+            ),
+            uk: ts(
+                "За часом створення (спочатку нові)",
+                "За часом створення (спочатку старі)",
+                "За останнім доступом (спочатку недавні)",
+                "За останнім доступом (спочатку давні)",
+                "Створення · нові",
+                "Створення · старі",
+                "Доступ · недавні",
+                "Доступ · давні",
+                "Упорядкувати вкладки простору",
+                "Переглянути вкладки за",
+                "Повернутися до дерева",
+                "Перемкнути список: {mode}",
+                "Сортування: {mode} (натисніть для дерева)",
+                "ПКМ або потягніть вниз для вибору",
+                "Вигляд: {mode}",
+                "Закрити вкладку",
+                "Упорядковано вкладок: {n}: {mode}",
+                "Для сортування потрібно принаймні 2 звичайні вкладки."
+            ),
+            pl: ts(
+                "Według utworzenia (najnowsze)",
+                "Według utworzenia (najstarsze)",
+                "Według ostatniej wizyty (ostatnie)",
+                "Według ostatniej wizyty (najstarsze)",
+                "Utworzono · najnowsze",
+                "Utworzono · najstarsze",
+                "Wizyta · ostatnie",
+                "Wizyta · najstarsze",
+                "Sortuj wszystkie karty",
+                "Pokaż karty posortowane",
+                "Wróć do widoku drzewa",
+                "Przełącz widok sortowania: {mode}",
+                "Sortowanie: {mode} (kliknij dla drzewa)",
+                "Kliknij prawym lub przeciągnij, aby wybrać",
+                "Widok: {mode}",
+                "Zamknij kartę",
+                "Posortowano {n} kart: {mode}",
+                "Wymagane są co najmniej 2 zwykłe karty."
+            ),
+            nl: ts(
+                "Op aanmaaktijd (nieuwste eerst)",
+                "Op aanmaaktijd (oudste eerst)",
+                "Op laatste bezoek (recentste eerst)",
+                "Op laatste bezoek (oudste eerst)",
+                "Aangemaakt · nieuwste",
+                "Aangemaakt · oudste",
+                "Bezocht · recentste",
+                "Bezocht · oudste",
+                "Alle tabs sorteren",
+                "Tabs gesorteerd bekijken",
+                "Terug naar boomweergave",
+                "Gesorteerde weergave: {mode}",
+                "Gesorteerd: {mode} (klik voor boom)",
+                "Rechtsklik of sleep omlaag voor opties",
+                "Weergave: {mode}",
+                "Tab sluiten",
+                "{n} tabs gesorteerd: {mode}",
+                "Minstens 2 normale tabs vereist om te sorteren."
+            ),
+            tr: ts(
+                "Oluşturulma zamanı (en yeni)",
+                "Oluşturulma zamanı (en eski)",
+                "Son erişim (en yeni)",
+                "Son erişim (en eski)",
+                "Oluşturma · en yeni",
+                "Oluşturma · en eski",
+                "Erişim · en yeni",
+                "Erişim · en eski",
+                "Tüm sekmeleri sırala",
+                "Sekmeleri şuna göre görüntüle",
+                "Ağaç görünümüne dön",
+                "Sıralı görünümü aç/kapat: {mode}",
+                "Sıralı görünüm: {mode} (ağaç için tıklayın)",
+                "Sıra seçmek için sağ tıklayın veya çekin",
+                "Sıralama: {mode}",
+                "Sekmeyi kapat",
+                "{n} sekme sıralandı: {mode}",
+                "Sıralamak için en az 2 normal sekme gerekir."
+            ),
+            vi: ts(
+                "Theo thời gian tạo (mới nhất)",
+                "Theo thời gian tạo (cũ nhất)",
+                "Theo lần truy cập cuối (gần nhất)",
+                "Theo lần truy cập cuối (cũ nhất)",
+                "Tạo · mới nhất",
+                "Tạo · cũ nhất",
+                "Truy cập · gần nhất",
+                "Truy cập · cũ nhất",
+                "Sắp xếp thẻ không gian làm việc",
+                "Xem thẻ được sắp xếp theo",
+                "Quay lại dạng cây",
+                "Bật/tắt xem sắp xếp: {mode}",
+                "Đang xếp: {mode} (bấm để về cây)",
+                "Nhấp chuột phải hoặc kéo xuống để chọn",
+                "Xem: {mode}",
+                "Đóng thẻ",
+                "Đã sắp xếp {n} thẻ: {mode}",
+                "Cần ít nhất 2 thẻ thông thường để sắp xếp."
+            ),
+            id: ts(
+                "Waktu dibuat (terbaru dulu)",
+                "Waktu dibuat (terlama dulu)",
+                "Terakhir diakses (terbaru dulu)",
+                "Terakhir diakses (terlama dulu)",
+                "Dibuat · terbaru",
+                "Dibuat · terlama",
+                "Diakses · terbaru",
+                "Diakses · terlama",
+                "Urutkan tab ruang kerja",
+                "Lihat tab diurutkan menurut",
+                "Kembali ke tampilan pohon",
+                "Ubah tampilan terurut: {mode}",
+                "Terurut: {mode} (klik untuk pohon)",
+                "Klik kanan atau tarik ke bawah untuk memilih",
+                "Urutan: {mode}",
+                "Tutup tab",
+                "{n} tab diurutkan: {mode}",
+                "Diperlukan minimal 2 tab biasa untuk mengurutkan."
+            ),
+            th: ts(
+                "ตามเวลาสร้าง (ใหม่สุดก่อน)",
+                "ตามเวลาสร้าง (เก่าสุดก่อน)",
+                "ตามการเข้าชมล่าสุด (ล่าสุดก่อน)",
+                "ตามการเข้าชมล่าสุด (เก่าสุดก่อน)",
+                "สร้าง · ใหม่สุด",
+                "สร้าง · เก่าสุด",
+                "เข้าชม · ล่าสุด",
+                "เข้าชม · เก่าสุด",
+                "เรียงลำดับแท็บในพื้นที่ทำงาน",
+                "ดูแท็บเรียงตาม",
+                "กลับสู่มุมมองต้นไม้",
+                "สลับมุมมองเรียงลำดับ: {mode}",
+                "เรียงตาม: {mode} (คลิกเพื่อกลับ)",
+                "คลิกขวาหรือดึงลงเพื่อเลือกรูปแบบ",
+                "เรียง: {mode}",
+                "ปิดแท็บ",
+                "เรียงแท็บแล้ว {n} แท็บ: {mode}",
+                "ต้องมีแท็บปกติอย่างน้อย 2 แท็บจึงจะเรียงได้"
+            ),
+            ar: ts(
+                "حسب وقت الإنشاء (الأحدث أولاً)",
+                "حسب وقت الإنشاء (الأقدم أولاً)",
+                "حسب آخر وصول (الأحدث أولاً)",
+                "حسب آخر وصول (الأقدم أولاً)",
+                "الإنشاء · الأحدث",
+                "الإنشاء · الأقدم",
+                "الوصول · الأحدث",
+                "الوصول · الأقدم",
+                "ترتيب ألسنة مساحة العمل",
+                "عرض الألسنة مرتبة حسب",
+                "العودة إلى عرض الشجرة",
+                "تبديل العرض المرتب: {mode}",
+                "مرتب: {mode} (انقر للشجرة)",
+                "انقر بزر الفأرة الأيمن أو اسحب للاختيار",
+                "الترتيب: {mode}",
+                "إغلاق اللسان",
+                "تم ترتيب {n} ألسنة: {mode}",
+                "يلزم لسانان عاديان على الأقل للترتيب."
+            ),
+            fa: ts(
+                "بر اساس زمان ساخت (جدیدترین اول)",
+                "بر اساس زمان ساخت (قدیمی‌ترین اول)",
+                "بر اساس آخرین بازدید (تازه‌ترین اول)",
+                "بر اساس آخرین بازدید (قدیمی‌ترین اول)",
+                "ساخت · جدیدترین",
+                "ساخت · قدیمی‌ترین",
+                "بازدید · تازه‌ترین",
+                "بازدید · قدیمی‌ترین",
+                "مرتب‌سازی زبانه‌های فضای کاری",
+                "نمایش زبانه‌ها بر اساس",
+                "بازگشت به نمای درختی",
+                "تغییر نمای مرتب: {mode}",
+                "نمای مرتب: {mode} (کلیک برای درخت)",
+                "راست‌کلیک یا پایین کشیدن برای انتخاب",
+                "مرتب: {mode}",
+                "بستن زبانه",
+                "{n} زبانه مرتب شد: {mode}",
+                "حداقل ۲ زبانه عادی برای مرتب‌سازی لازم است."
+            ),
+            he: ts(
+                "לפי זמן יצירה (החדש ביותר)",
+                "לפי זמן יצירה (הישן ביותר)",
+                "לפי גישה אחרונה (העדכני ביותר)",
+                "לפי גישה אחרונה (הישן ביותר)",
+                "יצירה · חדש",
+                "יצירה · ישן",
+                "גישה · עדכני",
+                "גישה · ישן",
+                "מיין לשוניות במרחב",
+                "הצג לשוניות ממוינות לפי",
+                "חזרה לתצוגת עץ",
+                "החלף תצוגה ממוינת: {mode}",
+                "ממוין: {mode} (לחץ לעץ)",
+                "לחיצה ימנית או משיכה לבחירת סדר",
+                "מיון: {mode}",
+                "סגור לשונית",
+                "מוינו {n} לשוניות: {mode}",
+                "נדרשות לפחות 2 לשוניות רגילות למיון."
+            ),
+            cs: ts(
+                "Podle vytvoření (nejnovější)",
+                "Podle vytvoření (nejstarší)",
+                "Podle posledního přístupu (nedávné)",
+                "Podle posledního přístupu (nejstarší)",
+                "Vytvořeno · nejnovější",
+                "Vytvořeno · nejstarší",
+                "Přístup · nedávné",
+                "Přístup · nejstarší",
+                "Seřadit panely prostoru",
+                "Zobrazit panely seřazené podle",
+                "Zpět do stromového zobrazení",
+                "Přepnout seřazený pohled: {mode}",
+                "Seřazeno: {mode} (klik pro strom)",
+                "Pravý klik nebo potažení pro výběr",
+                "Řazení: {mode}",
+                "Zavřít panel",
+                "Seřazeno {n} panelů: {mode}",
+                "K seřazení jsou potřeba alespoň 2 běžné panely."
+            ),
+            sk: ts(
+                "Podľa vytvorenia (najnovšie)",
+                "Podľa vytvorenia (najstaršie)",
+                "Podľa posledného prístupu (nedávne)",
+                "Podľa posledného prístupu (najstaršie)",
+                "Vytvorené · najnovšie",
+                "Vytvorené · najstaršie",
+                "Prístup · nedávne",
+                "Prístup · najstaršie",
+                "Zoradiť karty priestoru",
+                "Zobraziť karty zoradené podľa",
+                "Späť na stromové zobrazenie",
+                "Prepnúť zoradený pohľad: {mode}",
+                "Zoradené: {mode} (klik pre strom)",
+                "Pravý klik alebo potiahnutie pre výber",
+                "Poradie: {mode}",
+                "Zavrieť kartu",
+                "Zoradených {n} kariet: {mode}",
+                "Na zoradenie sú potrebné aspoň 2 bežné karty."
+            ),
+            hu: ts(
+                "Létrehozás ideje (legújabb elöl)",
+                "Létrehozás ideje (legrégebbi elöl)",
+                "Utolsó hozzáférés (legutóbbi elöl)",
+                "Utolsó hozzáférés (legrégebbi elöl)",
+                "Létrehozva · legújabb",
+                "Létrehozva · legrégebbi",
+                "Hozzáférés · legutóbbi",
+                "Hozzáférés · legrégebbi",
+                "Összes lap rendezése",
+                "Lapok rendezett nézete",
+                "Vissza a fanézethez",
+                "Rendezett nézet váltása: {mode}",
+                "Rendezve: {mode} (kattintás a fához)",
+                "Jobb klikk vagy lehúzás a választáshoz",
+                "Nézet: {mode}",
+                "Lap bezárása",
+                "{n} lap rendezve: {mode}",
+                "A rendezéshez legalább 2 normál lap szükséges."
+            ),
+            ro: ts(
+                "După creare (cele mai noi)",
+                "După creare (cele mai vechi)",
+                "După ultima accesare (recente)",
+                "După ultima accesare (cele mai vechi)",
+                "Creare · cele mai noi",
+                "Creare · cele mai vechi",
+                "Acces · recente",
+                "Acces · cele mai vechi",
+                "Sortează filele spațiului",
+                "Vezi filele sortate după",
+                "Înapoi la arbore",
+                "Comută vederea sortată: {mode}",
+                "Sortat: {mode} (clic pentru arbore)",
+                "Clic dreapta sau trage în jos pentru opțiuni",
+                "Sortare: {mode}",
+                "Închide fila",
+                "S-au sortat {n} file: {mode}",
+                "Sunt necesare cel puțin 2 file normale pentru sortare."
+            ),
+            bg: ts(
+                "По създаване (най-нови)",
+                "По създаване (най-стари)",
+                "По последен достъп (скорошни)",
+                "По последен достъп (най-стари)",
+                "Създаване · нови",
+                "Създаване · стари",
+                "Достъп · скорошни",
+                "Достъп · стари",
+                "Подреди разделите в пространството",
+                "Преглед на разделите по",
+                "Обратно към дървото",
+                "Превключи подреден изглед: {mode}",
+                "Подредено: {mode} (щракнете за дърво)",
+                "Десен бутон или плъзгане за избор",
+                "Изглед: {mode}",
+                "Затвори раздела",
+                "Подредени {n} раздела: {mode}",
+                "Нужни са поне 2 обикновени раздела за подреждане."
+            ),
+            da: ts(
+                "Efter oprettelse (nyeste først)",
+                "Efter oprettelse (ældste først)",
+                "Efter seneste besøg (nyeste først)",
+                "Efter seneste besøg (ældste først)",
+                "Oprettet · nyeste",
+                "Oprettet · ældste",
+                "Besøgt · nyeste",
+                "Besøgt · ældste",
+                "Sortér arbejdsområdets faner",
+                "Vis faner sorteret efter",
+                "Tilbage til trævisning",
+                "Skift sorteret visning: {mode}",
+                "Sorteret: {mode} (klik for træ)",
+                "Højreklik eller træk ned for at vælge",
+                "Sortering: {mode}",
+                "Luk fane",
+                "Sorterede {n} faner: {mode}",
+                "Mindst 2 almindelige faner kræves for sortering."
+            ),
+            "sv-SE": ts(
+                "Efter skapande (nyaste först)",
+                "Efter skapande (äldsta först)",
+                "Efter senaste åtkomst (senaste först)",
+                "Efter senaste åtkomst (äldsta först)",
+                "Skapad · nyaste",
+                "Skapad · äldsta",
+                "Besökt · senaste",
+                "Besökt · äldsta",
+                "Sortera alla flikar",
+                "Visa flikar sorterade efter",
+                "Återgå till trädvy",
+                "Växla sorterad vy: {mode}",
+                "Sorterad vy: {mode} (klicka för träd)",
+                "Högerklicka eller dra ner för att välja",
+                "Vy: {mode}",
+                "Stäng flik",
+                "Sorterade {n} flikar: {mode}",
+                "Minst 2 vanliga flikar krävs för sortering."
+            ),
+            nb: ts(
+                "Etter opprettelse (nyeste først)",
+                "Etter opprettelse (eldste først)",
+                "Etter siste besøk (nyeste først)",
+                "Etter siste besøk (eldste først)",
+                "Opprettet · nyeste",
+                "Opprettet · eldste",
+                "Besøkt · nyeste",
+                "Besøkt · eldste",
+                "Sorter alle faner",
+                "Vis faner sortert etter",
+                "Tilbake til trevisning",
+                "Veksle sortert visning: {mode}",
+                "Sortert: {mode} (klikk for tre)",
+                "Høyreklikk eller dra ned for å velge",
+                "Sortering: {mode}",
+                "Lukk fane",
+                "Sorterte {n} faner: {mode}",
+                "Minst 2 vanlige faner kreves for sortering."
+            ),
+            "nn-NO": ts(
+                "Etter oppretting (nyaste først)",
+                "Etter oppretting (eldste først)",
+                "Etter siste vitjing (nyaste først)",
+                "Etter siste vitjing (eldste først)",
+                "Oppretta · nyaste",
+                "Oppretta · eldste",
+                "Vitja · nyaste",
+                "Vitja · eldste",
+                "Sorter alle faner",
+                "Vis faner sorterte etter",
+                "Tilbake til trevising",
+                "Byt sortert vising: {mode}",
+                "Sortert: {mode} (klikk for tre)",
+                "Høgreklikk eller dra ned for å velje",
+                "Sortering: {mode}",
+                "Lukk fane",
+                "Sorterte {n} faner: {mode}",
+                "Minst 2 vanlege faner trengst for å sortere."
+            ),
+            fi: ts(
+                "Luontiajan mukaan (uusin ensin)",
+                "Luontiajan mukaan (vanhin ensin)",
+                "Viimeisen käytön mukaan (tuorein ensin)",
+                "Viimeisen käytön mukaan (vanhin ensin)",
+                "Luotu · uusin",
+                "Luotu · vanhin",
+                "Käytetty · tuorein",
+                "Käytetty · vanhin",
+                "Järjestä työtilan välilehdet",
+                "Näytä välilehdet järjestettynä",
+                "Palaa puunäkymään",
+                "Vaihda järjestetty näkymä: {mode}",
+                "Järjestetty: {mode} (klikkaa puuhun)",
+                "Valitse järjestys oikealla klikkauksella",
+                "Järjestys: {mode}",
+                "Sulje välilehti",
+                "Järjestettiin {n} välilehteä: {mode}",
+                "Järjestämiseen tarvitaan vähintään 2 tavallista välilehteä."
+            ),
+            et: ts(
+                "Loomisaja järgi (uuemad ees)",
+                "Loomisaja järgi (vanemad ees)",
+                "Viimase kasutuse järgi (värskemad ees)",
+                "Viimase kasutuse järgi (vanemad ees)",
+                "Loodud · uuemad",
+                "Loodud · vanemad",
+                "Külastatud · värskemad",
+                "Külastatud · vanemad",
+                "Järjesta tööruumi kaardid",
+                "Kuva kaardid järjestatuna",
+                "Tagasi puuvaatesse",
+                "Lülita järjestatud vaadet: {mode}",
+                "Järjestatud: {mode} (klõpsa puuks)",
+                "Paremklõps või allatõmme valikuks",
+                "Vaade: {mode}",
+                "Sulge kaart",
+                "Järjestati {n} kaarti: {mode}",
+                "Järjestamiseks on vaja vähemalt 2 tavakaarti."
+            ),
+            lt: ts(
+                "Pagal sukūrimo laiką (naujausios)",
+                "Pagal sukūrimo laiką (seniausios)",
+                "Pagal paskutinį apsilankymą (naujausios)",
+                "Pagal paskutinį apsilankymą (seniausios)",
+                "Sukurta · naujausios",
+                "Sukurta · seniausios",
+                "Aplankyta · naujausios",
+                "Aplankyta · seniausios",
+                "Rūšiuoti darbo srities korteles",
+                "Rodyti korteles pagal",
+                "Grįžti į medžio rodinį",
+                "Perjungti rūšiuotą rodinį: {mode}",
+                "Rūšiuota: {mode} (spustelėkite medžiui)",
+                "Dešinysis spustelėjimas ar patraukimas tvarkai",
+                "Rodinys: {mode}",
+                "Užverti kortelę",
+                "Surūšiuotos {n} kortelės: {mode}",
+                "Rūšiavimui reikia bent 2 įprastų kortelių."
+            ),
+            el: ts(
+                "Κατά χρόνο δημιουργίας (νεότερες πρώτα)",
+                "Κατά χρόνο δημιουργίας (παλαιότερες πρώτα)",
+                "Κατά τελευταία πρόσβαση (πρόσφατες πρώτα)",
+                "Κατά τελευταία πρόσβαση (παλαιότερες πρώτα)",
+                "Δημιουργία · νεότερες",
+                "Δημιουργία · παλαιότερες",
+                "Πρόσβαση · πρόσφατες",
+                "Πρόσβαση · παλαιότερες",
+                "Ταξινόμηση καρτελών χώρου",
+                "Προβολή καρτελών ταξινομημένων κατά",
+                "Επιστροφή σε προβολή δέντρου",
+                "Εναλλαγή ταξινομημένης προβολής: {mode}",
+                "Ταξινομημένη: {mode} (κλικ για δέντρο)",
+                "Δεξί κλικ ή τράβηγμα για επιλογή",
+                "Προβολή: {mode}",
+                "Κλείσιμο καρτέλας",
+                "Ταξινομήθηκαν {n} καρτέλες: {mode}",
+                "Απαιτούνται τουλάχιστον 2 κανονικές καρτέλες."
+            ),
+            ca: ts(
+                "Per creació (més recents)",
+                "Per creació (més antigues)",
+                "Per darrer accés (més recents)",
+                "Per darrer accés (més antigues)",
+                "Creació · recents",
+                "Creació · antigues",
+                "Accés · recents",
+                "Accés · antigues",
+                "Ordena les pestanyes de l’espai",
+                "Visualitza pestanyes ordenades per",
+                "Torna a la vista d’arbre",
+                "Commuta la vista ordenada: {mode}",
+                "Ordenat: {mode} (clic per a arbre)",
+                "Clic dret o arrossega per triar ordre",
+                "Ordre: {mode}",
+                "Tanca la pestanya",
+                "S’han ordenat {n} pestanyes: {mode}",
+                "Calen almenys 2 pestanyes normals per ordenar."
+            ),
+            eu: ts(
+                "Sortze-dataren arabera (berrienak)",
+                "Sortze-dataren arabera (zaharrenak)",
+                "Azken atzipenaren arabera (berrienak)",
+                "Azken atzipenaren arabera (zaharrenak)",
+                "Sorrera · berrienak",
+                "Sorrera · zaharrenak",
+                "Atzipena · berrienak",
+                "Atzipena · zaharrenak",
+                "Ordenatu laneko eremuko fitxak",
+                "Ikusi fitxak ordenatuta",
+                "Itzuli zuhaitz-ikuspegira",
+                "Txandakatu ikuspegi ordenatua: {mode}",
+                "Ordenatua: {mode} (klik zuhaitzerako)",
+                "Eskuin-klika edo tiratu ordena aukeratzeko",
+                "Ikuspegia: {mode}",
+                "Itxi fitxa",
+                "{n} fitxa ordenatu dira: {mode}",
+                "Gutxienez 2 fitxa arrunt behar dira ordenatzeko."
+            ),
+            bs: ts(
+                "Po vremenu kreiranja (najnovije)",
+                "Po vremenu kreiranja (najstarije)",
+                "Po zadnjem pristupu (nedavne)",
+                "Po zadnjem pristupu (najstarije)",
+                "Kreirano · najnovije",
+                "Kreirano · najstarije",
+                "Pristup · nedavne",
+                "Pristup · najstarije",
+                "Sortiraj kartice radnog prostora",
+                "Prikaži kartice sortirane po",
+                "Nazad na prikaz stabla",
+                "Uključi/isključi sortirani prikaz: {mode}",
+                "Sortirano: {mode} (klik za stablo)",
+                "Desni klik ili povucite dolje za izbor",
+                "Prikaz: {mode}",
+                "Zatvori karticu",
+                "Sortirano {n} kartica: {mode}",
+                "Potrebne su najmanje 2 obične kartice."
+            ),
+            cy: ts(
+                "Yn ôl amser creu (diweddaraf gyntaf)",
+                "Yn ôl amser creu (hynaf gyntaf)",
+                "Yn ôl mynediad olaf (diweddaraf gyntaf)",
+                "Yn ôl mynediad olaf (hynaf gyntaf)",
+                "Crëwyd · diweddaraf",
+                "Crëwyd · hynaf",
+                "Mynediad · diweddaraf",
+                "Mynediad · hynaf",
+                "Trefnu tabiau’r man gwaith",
+                "Gweld tabiau wedi’u trefnu yn ôl",
+                "Nol i’r wedd coeden",
+                "Toglo gwedd drefnedig: {mode}",
+                "Trefnedig: {mode} (clic am goeden)",
+                "Clic de neu tynnu i lawr i ddewis",
+                "Gwedd: {mode}",
+                "Cau tab",
+                "Trefnwyd {n} tab: {mode}",
+                "Mae angen o leiaf 2 dab arferol i drefnu."
+            ),
+            "ga-IE": ts(
+                "De réir ama cruthaithe (is nuaí)",
+                "De réir ama cruthaithe (is sine)",
+                "De réir rochtana deiridh (is déanaí)",
+                "De réir rochtana deiridh (is sine)",
+                "Cruthaithe · is nuaí",
+                "Cruthaithe · is sine",
+                "Rochtain · is déanaí",
+                "Rochtain · is sine",
+                "Sórtáil cluaisíní an spás oibre",
+                "Féach ar chluaisíní sórtáilte de réir",
+                "Fill ar an amharc crainn",
+                "Scoránaigh amharc sórtáilte: {mode}",
+                "Sórtáilte: {mode} (cliceáil don chrann)",
+                "Deaschliceáil nó tarraing anuas chun roghnú",
+                "Amharc: {mode}",
+                "Dún an cluaisín",
+                "Sórtáladh {n} cluaisín: {mode}",
+                "Tá 2 ghnáthchluaisín ar a laghad ag teastáil."
+            ),
+            is: ts(
+                "Eftir stofntíma (nýjast fyrst)",
+                "Eftir stofntíma (elst fyrst)",
+                "Eftir síðustu heimsókn (nýjast fyrst)",
+                "Eftir síðustu heimsókn (elst fyrst)",
+                "Stofnað · nýjast",
+                "Stofnað · elst",
+                "Heimsótt · nýjast",
+                "Heimsótt · elst",
+                "Raða flipum vinnusvæðis",
+                "Skoða flipa raðaða eftir",
+                "Til baka í trésýn",
+                "Víxla raðaðri sýn: {mode}",
+                "Raðað: {mode} (smelltu fyrir tré)",
+                "Hægrismelltu eða dragðu niður til að velja",
+                "Sýn: {mode}",
+                "Loka flipa",
+                "Raðaði {n} flipum: {mode}",
+                "Að minnsta kosti 2 venjulega flipa þarf til að raða."
+            ),
+        };
+
+        const TAB_SORT_VIEW_MENU_SUBMENU = {
+            "en-US": "View tabs",
+            "en-GB": "View tabs",
+            "zh-CN": "查看标签页",
+            "zh-TW": "檢視分頁",
+            ja: "タブを並び替えて表示",
+            ko: "정렬된 탭 보기",
+            de: "Sortierte Tabs anzeigen",
+            fr: "Afficher les onglets triés",
+            "es-ES": "Ver pestañas ordenadas",
+            "pt-BR": "Ver abas ordenadas",
+            "pt-PT": "Ver separadores ordenados",
+            it: "Visualizza schede ordinate",
+            ru: "Просмотр сортированных вкладок",
+            uk: "Перегляд відсортованих вкладок",
+            pl: "Wyświetl posortowane karty",
+            nl: "Gesorteerde tabs bekijken",
+            tr: "Sıralı sekmeleri görüntüle",
+            vi: "Xem thẻ đã sắp xếp",
+            id: "Lihat tab tersortir",
+            th: "ดูแท็บที่เรียงลำดับ",
+            ar: "عرض الألسنة المرتبة",
+            fa: "مشاهده زبانه‌های مرتب‌شده",
+            he: "הצג לשוניות ממוינות",
+            cs: "Zobrazit seřazené panely",
+            sk: "Zobraziť zoradené karty",
+            hu: "Rendezett lapok megjelenítése",
+            ro: "Vezi filele sortate",
+            bg: "Преглед на сортирани раздели",
+            da: "Vis sorterede faner",
+            "sv-SE": "Visa sorterade flikar",
+            nb: "Vis sorterte faner",
+            "nn-NO": "Vis sorterte faner",
+            fi: "Näytä lajitellut välilehdet",
+            et: "Kuva sorditud kaardid",
+            lt: "Peržiūrėti surūšiuotas korteles",
+            el: "Προβολή ταξινομημένων καρτελών",
+            ca: "Mostra les pestanyes ordenades",
+            eu: "Ikusi ordenatutako fitxak",
+            bs: "Prikaži sortirane kartice",
+            cy: "Gweld tabiau wedi’u trefnu",
+            "ga-IE": "Féach ar chluaisíní sórtáilte",
+            is: "Skoða raðaða flipa",
+        };
+
+        const MOVE_TO_MENU_SUBMENU = {
+            "en-US": "Move to Branch…",
+            "en-GB": "Move to Branch…",
+            "zh-CN": "移至分支…",
+            "zh-TW": "移至分支…",
+            ja: "ブランチへ移動…",
+            ko: "분기로 이동…",
+            de: "Verschieben nach…",
+            fr: "Déplacer vers…",
+            "es-ES": "Mover a…",
+            "pt-BR": "Mover para…",
+            "pt-PT": "Mover para…",
+            it: "Sposta in…",
+            ru: "Переместить в…",
+            uk: "Перемістити до…",
+            pl: "Przenieś do…",
+            nl: "Verplaatsen naar…",
+            tr: "Şuraya taşı…",
+            vi: "Di chuyển đến…",
+            id: "Pindahkan ke…",
+            th: "ย้ายไปที่…",
+            ar: "نقل إلى…",
+            fa: "انتقال به…",
+            he: "העבר אל…",
+            cs: "Přesunout do…",
+            sk: "Presunúť do…",
+            hu: "Áthelyezés ide…",
+            ro: "Mută în…",
+            bg: "Преместване в…",
+            da: "Flyt til…",
+            "sv-SE": "Flytta till…",
+            nb: "Flytt til…",
+            "nn-NO": "Flytt til…",
+            fi: "Siirrä kohteeseen…",
+            et: "Teisalda asukohta…",
+            lt: "Perkelti į…",
+            el: "Μετακίνηση σε…",
+            ca: "Mou a…",
+            eu: "Eraman hona…",
+            bs: "Premjesti u…",
+            cy: "Symud i…",
+            "ga-IE": "Bog go…",
+            is: "Færa í…",
+        };
+
+        const cms = (heading, showFmt, descFmt) => ({ heading, showFmt, descFmt });
+        const CONTEXT_MENU_SETTINGS_OVERRIDES = {
+            "en-US": cms("Context menu", "Show “{item}”", "Show the “{item}” item in the Tab Tree context menu."),
+            "en-GB": cms("Context menu", "Show “{item}”", "Show the “{item}” item in the Tab Tree context menu."),
+            "zh-CN": cms("右键菜单", "显示「{item}」", "在标签页右键「标签树」菜单中显示「{item}」。"),
+            "zh-TW": cms("右鍵選單", "顯示「{item}」", "在分頁右鍵「分頁樹」選單中顯示「{item}」。"),
+            ja: cms("コンテキストメニュー", "「{item}」を表示", "タブの右クリック「タブツリー」メニューに「{item}」を表示します。"),
+            ko: cms("컨텍스트 메뉴", "“{item}” 표시", "탭 우클릭 ‘탭 트리’ 메뉴에 “{item}” 항목을 표시합니다."),
+            de: cms("Kontextmenü", "„{item}“ anzeigen", "Eintrag „{item}“ im Kontextmenü „Tab-Baum“ anzeigen."),
+            fr: cms("Menu contextuel", "Afficher « {item} »", "Afficher l'élément « {item} » dans le menu contextuel Arbre d'onglets."),
+            "es-ES": cms("Menú contextual", "Mostrar «{item}»", "Mostrar «{item}» en el menú contextual Árbol de pestañas."),
+            "pt-BR": cms("Menu de contexto", "Mostrar “{item}”", "Mostrar “{item}” no menu de contexto Árvore de Abas."),
+            "pt-PT": cms("Menu de contexto", "Mostrar “{item}”", "Mostrar “{item}” no menu de contexto Árvore de Separadores."),
+            it: cms("Menu contestuale", "Mostra «{item}»", "Mostra «{item}» nel menu contestuale Albero delle schede."),
+            ru: cms("Контекстное меню", "Показывать «{item}»", "Показывать пункт «{item}» в контекстном меню «Дерево вкладок»."),
+            uk: cms("Контекстне меню", "Показувати «{item}»", "Показувати пункт «{item}» у контекстному меню «Дерево вкладок»."),
+            pl: cms("Menu kontekstowe", "Pokaż „{item}”", "Pokaż pozycję „{item}” w menu kontekstowym Drzewo kart."),
+            nl: cms("Contextmenu", "‘{item}’ weergeven", "Het item ‘{item}’ weergeven in het contextmenu Tabboom."),
+            tr: cms("Bağlam menüsü", "“{item}” öğesini göster", "Sekme Ağacı bağlam menüsünde “{item}” öğesini gösterir."),
+            vi: cms("Menu ngữ cảnh", "Hiển thị “{item}”", "Hiển thị mục “{item}” trong menu ngữ cảnh Cây thẻ."),
+            id: cms("Menu konteks", "Tampilkan “{item}”", "Tampilkan item “{item}” di menu konteks Pohon Tab."),
+            th: cms("เมนูบริบท", "แสดง “{item}”", "แสดงรายการ “{item}” ในเมนูคลิกขวาโครงสร้างแท็บ"),
+            ar: cms("قائمة السياق", "إظهار «{item}»", "إظهار العنصر «{item}» في قائمة سياق شجرة الألسنة."),
+            fa: cms("منوی زمینه", "نمایش «{item}»", "نمایش گزینه «{item}» در منوی کلیک راست درخت زبانه‌ها."),
+            he: cms("תפריט הקשר", "הצג את “{item}”", "הצגת הפריט “{item}” בתפריט ההקשר של עץ הלשוניות."),
+            cs: cms("Kontextová nabídka", "Zobrazit „{item}“", "Zobrazí položku „{item}“ v kontextové nabídce Strom panelů."),
+            sk: cms("Kontextová ponuka", "Zobraziť „{item}“", "Zobrazí položku „{item}“ v kontextovej ponuke Strom kariet."),
+            hu: cms("Helyi menü", "„{item}” megjelenítése", "A „{item}” elem megjelenítése a Lapfa helyi menüjében."),
+            ro: cms("Meniu contextual", "Afișează „{item}”", "Afișează elementul „{item}” în meniul contextual Arbore de file."),
+            bg: cms("Контекстно меню", "Показване на „{item}“", "Показване на „{item}“ в контекстното меню на Дървото на разделите."),
+            da: cms("Genvejsmenu", "Vis “{item}”", "Vis menupunktet “{item}” i genvejsmenuen Fanetræ."),
+            "sv-SE": cms("Snabbmeny", "Visa ”{item}”", "Visa alternativet ”{item}” i snabbmenyn Flikträd."),
+            nb: cms("Hurtigmeny", "Vis «{item}»", "Vis «{item}» i hurtigmenyen Fanetre."),
+            "nn-NO": cms("Hurtigmeny", "Vis «{item}»", "Vis «{item}» i hurtigmenyen Fanetre."),
+            fi: cms("Pikavalikko", "Näytä ”{item}”", "Näytä ”{item}” välilehtipuun pikavalikossa."),
+            et: cms("Kontekstimenüü", "Kuva „{item}”", "Kuvab kirje „{item}” kaardipuu kontekstimenüüs."),
+            lt: cms("Kontekstinis meniu", "Rodyti „{item}“", "Rodyti „{item}“ kortelių medžio kontekstiniame meniu."),
+            el: cms("Μενού περιβάλλοντος", "Εμφάνιση «{item}»", "Εμφάνιση του «{item}» στο μενού περιβάλλοντος Δέντρο καρτελών."),
+            ca: cms("Menú contextual", "Mostra «{item}»", "Mostra «{item}» al menú contextual Arbre de pestanyes."),
+            eu: cms("Testuinguru-menua", "Erakutsi “{item}”", "Erakutsi “{item}” Fitxa-zuhaitza laster-menuan."),
+            bs: cms("Kontekstni meni", "Prikaži “{item}”", "Prikazuje stavku “{item}” u kontekstnom meniju Stabla kartica."),
+            cy: cms("Dewislen gyd-destun", "Dangos “{item}”", "Dangos yr eitem “{item}” yn newislen gyd-destun Coeden Tabiau."),
+            "ga-IE": cms("Roghchlár comhthéacs", "Taispeáin “{item}”", "Taispeáin “{item}” i roghchlár comhthéacs an Chrainn Chluaisíní."),
+            is: cms("Samhengisvalmynd", "Sýna „{item}“", "Sýnir atriðið „{item}“ í samhengisvalmynd flipatrés."),
+        };
+
+        const tvc = (
+            viewsDesc,
+            viewsDescShort,
+            viewCountBadgeFmt,
+            viewCountTooltipFmt,
+            viewCountWindowTitle,
+            viewCountWindowDesc,
+            w1h,
+            w1d,
+            w3d,
+            w7d,
+            autoSortByViewCountTitle,
+            autoSortByViewCountDesc
+        ) => ({
+            viewsDesc,
+            viewsDescShort,
+            viewCountBadgeFmt,
+            viewCountTooltipFmt,
+            viewCountWindowTitle,
+            viewCountWindowDesc,
+            viewWindowOptions: {
+                "1h": w1h,
+                "1d": w1d,
+                "3d": w3d,
+                "7d": w7d,
+            },
+            autoSortByViewCountTitle,
+            autoSortByViewCountDesc,
+        });
+
+        const TAB_SORT_VIEWS_BASE_EN = tvc(
+            TAB_SORT_BASE_EN.viewsDesc,
+            TAB_SORT_BASE_EN.viewsDescShort,
+            TAB_SORT_BASE_EN.viewCountBadgeFmt,
+            TAB_SORT_BASE_EN.viewCountTooltipFmt,
+            TAB_SORT_BASE_EN.viewCountWindowTitle,
+            TAB_SORT_BASE_EN.viewCountWindowDesc,
+            TAB_SORT_BASE_EN.viewWindowOptions["1h"],
+            TAB_SORT_BASE_EN.viewWindowOptions["1d"],
+            TAB_SORT_BASE_EN.viewWindowOptions["3d"],
+            TAB_SORT_BASE_EN.viewWindowOptions["7d"],
+            TAB_SORT_BASE_EN.autoSortByViewCountTitle,
+            TAB_SORT_BASE_EN.autoSortByViewCountDesc
+        );
+
+        const TAB_SORT_VIEWS_OVERRIDES = {
+            "en-US": TAB_SORT_VIEWS_BASE_EN,
+            "en-GB": TAB_SORT_VIEWS_BASE_EN,
+            "zh-CN": tvc(
+                "按访问次数（最多在前）",
+                "访问次数 · 最多在前",
+                "{n}次",
+                "访问次数：{n} 次",
+                "访问次数统计时段",
+                "访问次数记录最多保留 7 天。",
+                "过去 1 小时",
+                "过去 1 天",
+                "过去 3 天",
+                "过去 7 天（默认）",
+                "自动按访问次数排列标签页",
+                "打开后，基于所选统计时段，只要标签页访问次数排名上升就自动将其往上移动。"
+            ),
+            "zh-TW": tvc(
+                "依造訪次數（最多在前）",
+                "造訪次數 · 最多在前",
+                "{n}次",
+                "造訪次數：{n} 次",
+                "造訪次數統計時段",
+                "造訪次數紀錄最多保留 7 天。",
+                "過去 1 小時",
+                "過去 1 天",
+                "過去 3 天",
+                "過去 7 天（預設）",
+                "自動依造訪次數排列分頁",
+                "開啟後，依所選統計時段，只要分頁造訪次數排名上升就自動向上移動。"
+            ),
+            ja: tvc(
+                "表示回数（多い順）",
+                "表示回数 · 多い順",
+                "{n}回",
+                "表示回数: {n} 回",
+                "表示回数の集計期間",
+                "表示履歴は最大7日間保存されます。",
+                "過去 1 時間",
+                "過去 1 日",
+                "過去 3 日",
+                "過去 7 日（既定）",
+                "表示回数でタブを自動並び替え",
+                "有効にすると、選択した期間内で表示回数順位が上がったタブを自動的に上へ移動します。"
+            ),
+            ko: tvc(
+                "조회수순 (많은순)",
+                "조회수 · 많은순",
+                "{n}회",
+                "조회수: {n}회",
+                "조회수 집계 기간",
+                "조회 기록은 최대 7일간 저장됩니다.",
+                "지난 1시간",
+                "지난 1일",
+                "지난 3일",
+                "지난 7일 (기본값)",
+                "조회수 기준 탭 자동 정렬",
+                "활성화하면 선택한 기간 내 조회수 순위가 오를 때 탭을 자동으로 위로 이동합니다."
+            ),
+            de: tvc("Nach Aufrufen (meiste zuerst)", "Aufrufe · meiste", "{n}×", "Aufrufe: {n}", "Zeitraum für Aufrufe", "Aufrufdaten werden 7 Tage gespeichert.", "Letzte 1 Stunde", "Letzter 1 Tag", "Letzte 3 Tage", "Letzte 7 Tage (Standard)", "Tabs automatisch nach Aufrufen sortieren", "Verschiebt Tabs automatisch nach oben, wenn ihr Aufruf-Rang im gewählten Zeitraum steigt."),
+            fr: tvc("Par nombre de vues (plus vues)", "Vues · plus", "{n}×", "Vues : {n}", "Période des vues", "Les vues sont conservées 7 jours.", "Dernière heure", "Dernier jour", "3 derniers jours", "7 derniers jours (défaut)", "Trier automatiquement par vues", "Déplace automatiquement un onglet vers le haut dès que son rang de vues augmente sur la période."),
+            "es-ES": tvc("Por número de vistas (más vistas)", "Vistas · más", "{n}×", "Vistas: {n}", "Periodo de vistas", "El historial de vistas se guarda 7 días.", "Última 1 hora", "Último 1 día", "Últimos 3 días", "Últimos 7 días (predet.)", "Ordenar pestañas automáticamente por vistas", "Al activarlo, sube la pestaña automáticamente cuando mejora su posición de vistas en el periodo."),
+            "pt-BR": tvc("Por visualizações (mais vistas)", "Vistas · mais", "{n}×", "Visualizações: {n}", "Período de visualizações", "Os registros são mantidos por 7 dias.", "Última 1 hora", "Último 1 dia", "Últimos 3 dias", "Últimos 7 dias (padrão)", "Ordenar abas automaticamente por visualizações", "Move a aba para cima automaticamente sempre que seu ranking de visualizações subir no período."),
+            "pt-PT": tvc("Por visualizações (mais vistas)", "Vistas · mais", "{n}×", "Visualizações: {n}", "Período de visualizações", "Os registos são guardados por 7 dias.", "Última 1 hora", "Último 1 dia", "Últimos 3 dias", "Últimos 7 dias (predef.)", "Ordenar separadores automaticamente por visualizações", "Move o separador para cima automaticamente quando a sua posição subir no período."),
+            it: tvc("Per numero di visite (più viste)", "Visite · più", "{n}×", "Visite: {n}", "Intervallo conteggio visite", "I dati delle visite sono conservati per 7 giorni.", "Ultima ora", "Ultimo giorno", "Ultimi 3 giorni", "Ultimi 7 giorni (predef.)", "Ordina schede automaticamente per visite", "Sposta automaticamente una scheda verso l’alto quando aumenta la sua posizione nell’intervallo."),
+            ru: tvc("По просмотрам (больше сначала)", "Просмотры · больше", "{n}×", "Просмотры: {n}", "Период учёта просмотров", "История просмотров хранится 7 дней.", "За 1 час", "За 1 день", "За 3 дня", "За 7 дней (по умолч.)", "Автосортировка вкладок по просмотрам", "Автоматически поднимает вкладку вверх при росте её рейтинга просмотров за выбранный период."),
+            uk: tvc("За переглядами (більше спочатку)", "Перегляди · більше", "{n}×", "Перегляди: {n}", "Період обліку переглядів", "Дані переглядів зберігаються 7 днів.", "За 1 годину", "За 1 день", "За 3 дні", "За 7 днів (типово)", "Автосортування вкладок за переглядами", "Автоматично піднімає вкладку вище, коли її позиція за переглядами зростає."),
+            pl: tvc("Według wyświetleń (najwięcej)", "Wyświetlenia · najwięcej", "{n}×", "Wyświetlenia: {n}", "Okres zliczania wyświetleń", "Historia wyświetleń jest przechowywana przez 7 dni.", "Ostatnia godzina", "Ostatni dzień", "Ostatnie 3 dni", "Ostatnie 7 dni (domyślnie)", "Automatycznie sortuj karty po wyświetleniach", "Po włączeniu przenosi kartę wyżej, gdy jej pozycja wyświetleń w okresie rośnie."),
+            nl: tvc("Op weergaven (meeste eerst)", "Weergaven · meeste", "{n}×", "Weergaven: {n}", "Periode voor weergaven", "Weergaven worden 7 dagen bewaard.", "Afgelopen uur", "Afgelopen dag", "Afgelopen 3 dagen", "Afgelopen 7 dagen (standaard)", "Tabs automatisch sorteren op weergaven", "Verplaatst tabbladen automatisch omhoog zodra hun weergaverang in de periode stijgt."),
+            tr: tvc("Görüntülemeye göre (en çok)", "Görüntüleme · en çok", "{n}×", "Görüntüleme: {n}", "Görüntüleme zaman aralığı", "Veriler 7 gün saklanır.", "Son 1 saat", "Son 1 gün", "Son 3 gün", "Son 7 gün (varsayılan)", "Sekmeleri görüntülemeye göre otomatik sırala", "Seçilen aralıkta görüntüleme sırası yükseldiğinde sekmeyi otomatik olarak yukarı taşır."),
+            vi: tvc("Theo lượt xem (nhiều nhất)", "Lượt xem · nhiều nhất", "{n}×", "Lượt xem: {n}", "Khung thời gian đếm lượt xem", "Dữ liệu được lưu 7 ngày.", "1 giờ qua", "1 ngày qua", "3 ngày qua", "7 ngày qua (mặc định)", "Tự động sắp xếp thẻ theo lượt xem", "Khi bật, thẻ sẽ tự động di chuyển lên khi thứ hạng lượt xem tăng trong khung thời gian."),
+            id: tvc("Menurut tampilan (terbanyak)", "Dilihat · terbanyak", "{n}×", "Dilihat: {n}", "Rentang waktu jumlah tampilan", "Riwayat tampilan disimpan 7 hari.", "1 jam terakhir", "1 hari terakhir", "3 hari terakhir", "7 hari terakhir (bawaan)", "Urutkan tab otomatis menurut tampilan", "Otomatis memindahkan tab ke atas saat peringkat tampilannya naik pada rentang waktu."),
+            th: tvc("ตามจำนวนการดู (มากสุดก่อน)", "การดู · มากสุด", "{n} ครั้ง", "จำนวนการดู: {n}", "ช่วงเวลานับจำนวนการดู", "บันทึกข้อมูล 7 วัน", "1 ชั่วโมงที่ผ่านมา", "1 วันที่ผ่านมา", "3 วันที่ผ่านมา", "7 วันที่ผ่านมา (ค่าเริ่มต้น)", "เรียงแท็บอัตโนมัติตามจำนวนการดู", "เลื่อนแท็บขึ้นโดยอัตโนมัติเมื่ออันดับจำนวนการดูสูงขึ้นในช่วงเวลาที่เลือก"),
+            ar: tvc("حسب المشاهدات (الأكثر أولاً)", "المشاهدات · الأكثر", "{n}", "عدد المشاهدات: {n}", "نطاق احتساب المشاهدات", "تُحفظ بيانات المشاهدات لمدة 7 أيام.", "آخر ساعة", "آخر يوم", "آخر 3 أيام", "آخر 7 أيام (افتراضي)", "فرز الألسنة تلقائيًا حسب المشاهدات", "يرفع اللسان تلقائيًا للأعلى كلما ارتفع ترتيبه في المشاهدات ضمن النطاق المحدد."),
+            fa: tvc("بر اساس بازدید (بیشترین اول)", "بازدید · بیشترین", "{n}", "تعداد بازدید: {n}", "بازه شمارش بازدید", "سوابق تا ۷ روز ذخیره می‌شوند.", "۱ ساعت گذشته", "۱ روز گذشته", "۳ روز گذشته", "۷ روز گذشته (پیش‌فرض)", "مرتب‌سازی خودکار زبانه‌ها بر اساس بازدید", "هنگام افزایش رتبه بازدید زبانه در بازه انتخابی، آن را خودکار به بالا منتقل می‌کند."),
+            he: tvc("לפי צפיות (הכי הרבה תחילה)", "צפיות · הכי הרבה", "{n}", "צפיות: {n}", "טווח זמן לצפיות", "הנתונים נשמרים ל-7 ימים.", "שעה אחרונה", "יום אחרון", "3 ימים אחרונים", "7 ימים אחרונים (ברירת מחדל)", "סידור לשוניות אוטומטי לפי צפיות", "מזיז לשונית למעלה אוטומטית בכל פעם שדירוג הצפיות שלה עולה בטווח שנבחר."),
+            cs: tvc("Podle zobrazení (nejvíce)", "Zobrazení · nejvíce", "{n}×", "Zobrazení: {n}", "Časové okno zobrazení", "Záznamy se uchovávají 7 dní.", "Poslední hodina", "Poslední den", "Poslední 3 dny", "Posledních 7 dní (výchozí)", "Automaticky řadit panely podle zobrazení", "Po zapnutí automaticky posune panel nahoru při vzestupu jeho pořadí zobrazení."),
+            sk: tvc("Podľa zobrazení (najviac)", "Zobrazenia · najviac", "{n}×", "Zobrazenia: {n}", "Časové okno zobrazení", "Údaje sa ukladajú 7 dní.", "Posledná hodina", "Posledný deň", "Posledné 3 dni", "Posledných 7 dní (predvolené)", "Automaticky radiť karty podľa zobrazení", "Po zapnutí automaticky posunie kartu nahor pri náraste jej poradia zobrazení."),
+            hu: tvc("Megtekintések szerint (legtöbb)", "Megtekintés · legtöbb", "{n}×", "Megtekintések: {n}", "Megtekintési időablak", "Az adatok 7 napig maradnak meg.", "Elmúlt 1 óra", "Elmúlt 1 nap", "Elmúlt 3 nap", "Elmúlt 7 nap (alapértelmezett)", "Lapok automatikus rendezése megtekintés szerint", "Bekapcsolva automatikusan feljebb mozgatja a lapot, ha nő a megtekintési helyezése."),
+            ro: tvc("După vizualizări (cele mai multe)", "Vizualizări · mai multe", "{n}×", "Vizualizări: {n}", "Interval numărare vizualizări", "Datele sunt păstrate 7 zile.", "Ultima oră", "Ultima zi", "Ultimele 3 zile", "Ultimele 7 zile (implicit)", "Sortare automată a filelor după vizualizări", "Mută fila în sus automat de fiecare dată când urcă în clasamentul de vizualizări."),
+            bg: tvc("По преглеждания (най-много)", "Преглеждания · най-много", "{n}×", "Преглеждания: {n}", "Период за преглеждания", "Данните се пазят 7 дни.", "Последният час", "Последният ден", "Последните 3 дни", "Последните 7 дни (по подразб.)", "Автоматично подреждане по преглеждания", "Премества раздела нагоре автоматично при покачване на класацията му за периода."),
+            da: tvc("Efter visninger (flest først)", "Visninger · flest", "{n}×", "Visninger: {n}", "Tidsrum for visninger", "Visningsdata gemmes i 7 dage.", "Seneste time", "Seneste dag", "Seneste 3 dage", "Seneste 7 dage (standard)", "Sortér faner automatisk efter visninger", "Flytter automatisk faner opad, når deres visningsrangering stiger i tidsrummet."),
+            "sv-SE": tvc("Efter visningar (flest först)", "Visningar · flest", "{n}×", "Visningar: {n}", "Tidsperiod för visningar", "Historik sparas i 7 dagar.", "Senaste timmen", "Senaste dagen", "Senaste 3 dagarna", "Senaste 7 dagarna (standard)", "Sortera flikar automatiskt efter visningar", "Flyttar automatiskt fliken uppåt när dess visningsrankning stiger under perioden."),
+            nb: tvc("Etter visninger (flest først)", "Visninger · flest", "{n}×", "Visninger: {n}", "Tidsrom for visninger", "Visningsdata lagres i 7 dager.", "Siste time", "Siste dag", "Siste 3 dager", "Siste 7 dager (standard)", "Sorter faner automatisk etter visninger", "Flytter faner oppover automatisk når visningsrangeringen øker i valgt periode."),
+            "nn-NO": tvc("Etter visingar (flest først)", "Visingar · flest", "{n}×", "Visingar: {n}", "Tidsrom for visingar", "Visingsdata vert lagra i 7 dagar.", "Siste time", "Siste dag", "Siste 3 dagar", "Siste 7 dagar (standard)", "Sorter faner automatisk etter visingar", "Flyttar faner oppover automatisk når visingsrangeringa aukar i valt tidsrom."),
+            fi: tvc("Katselukertojen mukaan (eniten)", "Katselut · eniten", "{n}×", "Katselukerrat: {n}", "Katselukertojen aikaväli", "Tiedot säilytetään 7 päivää.", "Viimeinen tunti", "Viimeinen päivä", "Viimeiset 3 päivää", "Viimeiset 7 päivää (oletus)", "Järjestä välilehdet automaattisesti katselujen mukaan", "Siirtää välilehteä ylös automaattisesti, kun sen katselusijoitus nousee aikavälillä."),
+            et: tvc("Vaatamiste arvu järgi (enim)", "Vaatamised · enim", "{n}×", "Vaatamisi: {n}", "Vaatamiste ajavahemik", "Andmeid hoitakse 7 päeva.", "Viimane tund", "Viimane päev", "Viimased 3 päeva", "Viimased 7 päeva (vaikimisi)", "Järjesta kaardid automaatselt vaatamiste järgi", "Liigutab kaarti automaatselt ülespoole, kui selle vaatamiste koht ajavahemikus tõuseb."),
+            lt: tvc("Pagal peržiūras (daugiausia)", "Peržiūros · daugiausia", "{n}×", "Peržiūros: {n}", "Peržiūrų laikotarpis", "Įrašai saugomi 7 dienas.", "Pastaroji 1 val.", "Pastaroji 1 d.", "Pastarosios 3 d.", "Pastarosios 7 d. (numatyt.)", "Automatiškai rikiuoti korteles pagal peržiūras", "Įjungus kortelė automatiškai perkeliama aukštyn, kai pakyla jos peržiūrų reitingas."),
+            el: tvc("Κατά προβολές (περισσότερες)", "Προβολές · περισσότερες", "{n}×", "Προβολές: {n}", "Χρονικό διάστημα προβολών", "Τα δεδομένα διατηρούνται 7 ημέρες.", "Τελευταία 1 ώρα", "Τελευταία 1 ημέρα", "Τελευταίες 3 ημέρες", "Τελευταίες 7 ημέρες (προεπ.)", "Αυτόματη ταξινόμηση καρτελών κατά προβολές", "Μετακινεί αυτόματα την καρτέλα προς τα πάνω όταν ανεβαίνει η κατάταξή της."),
+            ca: tvc("Per visualitzacions (més)", "Vistes · més", "{n}×", "Visualitzacions: {n}", "Període de visualitzacions", "Les dades es conserven 7 dies.", "Última hora", "Últim dia", "Últims 3 dies", "Últims 7 dies (predet.)", "Ordena pestanyes automàticament per vistes", "Mou la pestanya amunt automàticament quan puja en el rànquing de visualitzacions."),
+            eu: tvc("Ikustaldien arabera (gehiago)", "Ikustaldiak · gehiago", "{n}×", "Ikustaldiak: {n}", "Ikustaldien denbora-tartea", "Datuak 7 egunez gordetzen dira.", "Azken ordua", "Azken eguna", "Azken 3 egunak", "Azken 7 egunak (lehenetsia)", "Ordenatu fitxak automatikoki ikustaldien arabera", "Fitxa gorantz mugitzen du automatikoki bere ikustaldi-sailkapena igotzean."),
+            bs: tvc("Po broju pregleda (najviše prvo)", "Pregledi · najviše", "{n}×", "Pregledi: {n}", "Period brojanja pregleda", "Podaci se čuvaju 7 dana.", "Posljednji 1 sat", "Posljednji 1 dan", "Posljednja 3 dana", "Posljednjih 7 dana (podraz.)", "Automatski sortiraj kartice po pregledima", "Automatski pomiče karticu prema gore kada joj poraste rang pregleda u periodu."),
+            cy: tvc("Yn ôl golygfeydd (mwyaf)", "Golygfeydd · mwyaf", "{n}×", "Golygfeydd: {n}", "Cyfnod cyfrif golygfeydd", "Cedwir data am 7 diwrnod.", "1 awr ddiwethaf", "1 diwrnod diwethaf", "3 diwrnod diwethaf", "7 diwrnod diwethaf (diofyn)", "Trefnu tabiau’n awtomatig yn ôl golygfeydd", "Yn symud tab i fyny yn awtomatig pan fydd ei safle golygfeydd yn codi."),
+            "ga-IE": tvc("De réir radharc (is mó)", "Radhairc · is mó", "{n}×", "Radhairc: {n}", "Tréimhse chomhairimh radharc", "Coimeádtar sonraí ar feadh 7 lá.", "1 uair anuas", "1 lá anuas", "3 lá anuas", "7 lá anuas (réamhshocrú)", "Sórtáil cluaisíní go huathoibríoch de réir radharc", "Bogann sé cluaisín suas go huathoibríoch nuair a ardaíonn a rangú radharc."),
+            is: tvc("Eftir skoðunum (flestar)", "Skoðanir · flestar", "{n}×", "Skoðanir: {n}", "Tímabil skoðana", "Fjöldi er geymdur í 7 daga.", "Síðasta klukkustund", "Síðasti dagur", "Síðustu 3 dagar", "Síðustu 7 dagar (sjálfgefið)", "Raða flipum sjálfkrafa eftir skoðunum", "Færir flipa sjálfkrafa upp þegar staða hans í skoðunum hækkar á tímabilinu."),
+        };
+
+        const NAVIGATOR_MORE_LABELS = {
+            "en-US": "More",
+            "en-GB": "More",
+            "zh-CN": "更多",
+            "zh-TW": "更多",
+            ja: "その他",
+            ko: "더 보기",
+            de: "Mehr",
+            fr: "Plus",
+            "es-ES": "Más",
+            "pt-BR": "Mais",
+            "pt-PT": "Mais",
+            it: "Altro",
+            ru: "Ещё",
+            uk: "Ще",
+            pl: "Więcej",
+            nl: "Meer",
+            tr: "Daha fazla",
+            vi: "Thêm",
+            id: "Lainnya",
+            th: "เพิ่มเติม",
+            ar: "المزيد",
+            fa: "بیشتر",
+            he: "עוד",
+            cs: "Další",
+            sk: "Viac",
+            hu: "Továbbiak",
+            ro: "Mai multe",
+            bg: "Още",
+            da: "Mere",
+            "sv-SE": "Mer",
+            nb: "Mer",
+            "nn-NO": "Meir",
+            fi: "Lisää",
+            et: "Rohkem",
+            lt: "Daugiau",
+            el: "Περισσότερα",
+            ca: "Més",
+            eu: "Gehiago",
+            bs: "Više",
+            cy: "Rhagor",
+            "ga-IE": "Tuilleadh",
+            is: "Meira",
+        };
+
+        const neo = (moreActions, showMoreTitle, showMoreDesc, showBtnFmt, descBtnFmt) => ({
+            moreActions,
+            showMoreTitle,
+            showMoreDesc,
+            showBtnFmt,
+            descBtnFmt,
+        });
+
+        const NAV_EXTRA_EN = neo(
+            "More Actions",
+            "Show More button",
+            "Displays the More button on the left of the navigator top bar to access hidden buttons.",
+            "Show {item} button",
+            "Displays the {item} button in the navigator top bar."
+        );
+
+        const tsc = (
+            barSortBtn,
+            barSortTooltip,
+            confirmTitle,
+            confirmModeFmt,
+            confirmPreserveTitle,
+            confirmPreserveDesc,
+            confirmFlattenTitle,
+            confirmFlattenDesc,
+            confirmCancel,
+            clickToLock,
+            clickToUnlock,
+            navSortViewLabel,
+            navSortViewTip,
+            navSortViewShowTitle,
+            navSortViewShowDesc
+        ) => ({
+            barSortBtn,
+            barSortTooltip,
+            confirmTitle,
+            confirmModeFmt,
+            confirmPreserveTitle,
+            confirmPreserveDesc,
+            confirmFlattenTitle,
+            confirmFlattenDesc,
+            confirmCancel,
+            clickToLock,
+            clickToUnlock,
+            navSortViewLabel,
+            navSortViewTip,
+            navSortViewShowTitle,
+            navSortViewShowDesc,
+        });
+
+        const TAB_SORT_CONFIRM_EN = tsc(
+            "Sort",
+            "Sort workspace tabs: {mode}",
+            "Sort tabs",
+            "{mode}",
+            "Keep tree structure",
+            "Sort trees as whole units, then sort siblings within each branch using subtree totals.",
+            "Disband trees and sort",
+            "Flatten all trees in the current workspace and sort all tabs linearly.",
+            "Cancel",
+            "Click to lock",
+            "Click to unlock",
+            "View / Sort",
+            "View / Sort: {mode}",
+            "Show View/Sort button",
+            "Displays a button in the navigator top bar to view and sort tabs by visit count or time."
+        );
+
+        const TAB_SORT_CONFIRM_OVERRIDES = {
+            "en-US": TAB_SORT_CONFIRM_EN,
+            "en-GB": TAB_SORT_CONFIRM_EN,
+            "zh-CN": tsc(
+                "排列",
+                "按当前方式排列标签页：{mode}",
+                "排列标签页",
+                "{mode}",
+                "保留标签树结构",
+                "先以标签树为整体排列，树内同级仅在所属分支范围内按自身及下级标签页合计数值排列。",
+                "解散标签树并排列",
+                "解散当前工作区全部标签树，将所有标签页展平后统一排列。",
+                "取消",
+                "点击锁定",
+                "点击解锁",
+                "查看/排列",
+                "查看/排列：{mode}",
+                "显示查看/排列按钮",
+                "在导航面板顶栏显示按访问次数、上次访问时间或创建时间查看与排列标签页的按钮。"
+            ),
+            "zh-TW": tsc(
+                "排列",
+                "依目前方式排列分頁：{mode}",
+                "排列分頁",
+                "{mode}",
+                "保留分頁樹結構",
+                "先以分頁樹為整體排列，樹內同級僅在所屬分支範圍內依自身與下級分頁合計數值排列。",
+                "解散分頁樹並排列",
+                "解散目前工作區全部分頁樹，將所有分頁展平後統一排列。",
+                "取消",
+                "點擊鎖定",
+                "點擊解鎖",
+                "檢視/排列",
+                "檢視/排列：{mode}",
+                "顯示檢視/排列按鈕",
+                "在導覽面板頂欄顯示依造訪次數、上次造訪時間或建立時間檢視與排列分頁的按鈕。"
+            ),
+            ja: tsc(
+                "並べ替え",
+                "タブを並べ替え: {mode}",
+                "タブを並べ替え",
+                "{mode}",
+                "ツリー構造を維持",
+                "ツリー全体で並べ替えた後、各階層内を子孫を含む合計値で並べ替えます。",
+                "ツリーを解散して並べ替え",
+                "現在のワークスペースのツリーをすべて解散し、すべてのタブを平坦化して並べ替えます。",
+                "キャンセル",
+                "クリックして固定",
+                "クリックして固定解除",
+                "表示/並べ替え",
+                "表示/並べ替え: {mode}",
+                "「表示/並べ替え」ボタンを表示",
+                "ナビゲーター上部バーに訪問回数や時刻でタブを表示・並べ替えするボタンを表示します。"
+            ),
+            ko: tsc(
+                "정렬",
+                "탭 정렬: {mode}",
+                "탭 정렬",
+                "{mode}",
+                "트리 구조 유지",
+                "트리를 하나의 단위로 정렬한 뒤, 각 하위 단계에서는 하위 탭 포함 합계로 정렬합니다.",
+                "트리 해제 후 정렬",
+                "현재 워크스페이스의 모든 트리를 해제하고 모든 탭을 펼쳐서 정렬합니다.",
+                "취소",
+                "클릭하여 잠금",
+                "클릭하여 잠금 해제",
+                "보기/정렬",
+                "보기/정렬: {mode}",
+                "보기/정렬 버튼 표시",
+                "탐색 패널 상단 모음에 방문 횟수나 시간순으로 탭을 보고 정렬하는 버튼을 표시합니다."
+            ),
+            de: tsc(
+                "Sortieren",
+                "Tabs sortieren: {mode}",
+                "Tabs sortieren",
+                "{mode}",
+                "Baumstruktur beibehalten",
+                "Sortiert ganze Bäume und anschließend Geschwister innerhalb jedes Zweigs nach Teilbaumwerten.",
+                "Bäume auflösen und sortieren",
+                "Löst alle Bäume im aktuellen Arbeitsbereich auf und sortiert alle Tabs linear.",
+                "Abbrechen",
+                "Klicken zum Sperren",
+                "Klicken zum Entsperren",
+                "Ansicht/Sortieren",
+                "Ansicht/Sortieren: {mode}",
+                "Schaltfläche „Ansicht/Sortieren“ anzeigen",
+                "Zeigt in der oberen Navigationsleiste eine Schaltfläche zum Anzeigen und Sortieren von Tabs an."
+            ),
+            fr: tsc(
+                "Trier",
+                "Trier les onglets : {mode}",
+                "Trier les onglets",
+                "{mode}",
+                "Conserver l’arborescence",
+                "Trie d’abord les arbres entiers, puis chaque niveau selon la valeur totale du sous-arbre.",
+                "Dissoudre les arbres et trier",
+                "Dissout tous les arbres de l’espace de travail et trie tous les onglets à plat.",
+                "Annuler",
+                "Cliquer pour verrouiller",
+                "Cliquer pour déverrouiller",
+                "Vue/Trier",
+                "Vue/Trier : {mode}",
+                "Afficher le bouton « Vue/Trier »",
+                "Affiche dans la barre supérieure du navigateur un bouton pour afficher et trier les onglets."
+            ),
+            "es-ES": tsc(
+                "Ordenar",
+                "Ordenar pestañas: {mode}",
+                "Ordenar pestañas",
+                "{mode}",
+                "Mantener estructura de árbol",
+                "Ordena los árboles como unidades y luego cada nivel según el valor total del subárbol.",
+                "Disolver árboles y ordenar",
+                "Disuelve todos los árboles del espacio de trabajo y ordena todas las pestañas linealmente.",
+                "Cancelar",
+                "Haz clic para fijar",
+                "Haz clic para desfijar",
+                "Ver/Ordenar",
+                "Ver/Ordenar: {mode}",
+                "Mostrar botón «Ver/Ordenar»",
+                "Muestra en la barra superior del navegador un botón para ver y ordenar pestañas."
+            ),
+            "pt-BR": tsc(
+                "Ordenar",
+                "Ordenar abas: {mode}",
+                "Ordenar abas",
+                "{mode}",
+                "Manter estrutura em árvore",
+                "Ordena as árvores como unidades e depois cada nível pelo valor total da subárvore.",
+                "Desfazer árvores e ordenar",
+                "Desfaz todas as árvores do espaço de trabalho e ordena todas as abas linearmente.",
+                "Cancelar",
+                "Clique para fixar",
+                "Clique para desafixar",
+                "Ver/Ordenar",
+                "Ver/Ordenar: {mode}",
+                "Mostrar botão «Ver/Ordenar»",
+                "Mostra na barra superior do navegador um botão para ver e ordenar abas."
+            ),
+            ru: tsc(
+                "Сортировать",
+                "Сортировать вкладки: {mode}",
+                "Сортировка вкладок",
+                "{mode}",
+                "Сохранить структуру дерева",
+                "Сначала сортирует деревья целиком, затем дочерние вкладки внутри ветвей по сумме поддерева.",
+                "Расформировать деревья и отсортировать",
+                "Расформировывает все деревья в рабочем пространстве и сортирует вкладки плоским списком.",
+                "Отмена",
+                "Нажмите, чтобы закрепить",
+                "Нажмите, чтобы открепить",
+                "Вид/Сортировка",
+                "Вид/Сортировка: {mode}",
+                "Показывать кнопку «Вид/Сортировка»",
+                "Отображает на верхней панели навигатора кнопку просмотра и сортировки вкладок."
+            ),
+        };
+
+        const NAV_ENABLE_DESC_RIGHT_OVERRIDES = {
+            "en-US": "Hover at the far right of the tab bar to browse and switch branches in the current workspace.",
+            "en-GB": "Hover at the far right of the tab bar to browse and switch branches in the current workspace.",
+            "zh-CN": "悬停标签栏最右侧，快速浏览和切换当前工作区的各分支。",
+            "zh-TW": "滑鼠移至分頁列最右側，快速瀏覽和切換目前工作區的各分支。",
+            ja: "タブバーの右端にポインターを移すと、現在のワークスペース内のブランチを素早く閲覧・切り替えられます。",
+            ko: "탭 표시줄 오른쪽 끝에 마우스를 대면 현재 작업 공간의 브랜치를 빠르게 탐색하고 전환할 수 있습니다.",
+            de: "Am rechten Rand der Tableiste öffnet sich die Navigation für Zweige im aktuellen Arbeitsbereich.",
+            fr: "Survolez le bord droit de la barre d’onglets pour parcourir et changer de branche dans l’espace de travail actuel.",
+            "es-ES": "Pasa el cursor por el extremo derecho de la barra de pestañas para explorar y cambiar de rama en el espacio de trabajo actual.",
+            "pt-BR": "Passe o cursor na extremidade direita da barra de abas para navegar e alternar entre ramificações no espaço de trabalho atual.",
+            ru: "Наведите курсор на правый край панели вкладок для быстрого просмотра и переключения веток в текущем рабочем пространстве.",
+        };
+
+        const NAVIGATOR_EXTRA_OVERRIDES = {
+            "en-US": NAV_EXTRA_EN,
+            "en-GB": NAV_EXTRA_EN,
+            "zh-CN": neo(
+                "更多操作",
+                "显示更多按钮",
+                "在导航面板顶栏最左侧显示更多按钮，用于收纳隐藏的顶栏按钮。",
+                "显示{item}按钮",
+                "在导航面板顶栏显示{item}按钮。"
+            ),
+            "zh-TW": neo(
+                "更多操作",
+                "顯示更多按鈕",
+                "在導覽面板頂欄最左側顯示更多按鈕，用於收納隱藏的頂欄按鈕。",
+                "顯示{item}按鈕",
+                "在導覽面板頂欄顯示{item}按鈕。"
+            ),
+            ja: neo(
+                "その他の操作",
+                "「その他」ボタンを表示",
+                "ナビゲーター上部バーの左端に非表示のボタンをまとめる「その他」ボタンを表示します。",
+                "「{item}」ボタンを表示",
+                "ナビゲーター上部バーに「{item}」ボタンを表示します。"
+            ),
+            ko: neo(
+                "더 많은 작업",
+                "더 보기 버튼 표시",
+                "탐색 패널 상단 모음 왼쪽에 숨겨진 버튼을 모으는 더 보기 버튼을 표시합니다.",
+                "{item} 버튼 표시",
+                "탐색 패널 상단 모음에 {item} 버튼을 표시합니다."
+            ),
+            de: neo(
+                "Weitere Aktionen",
+                "Schaltfläche „Mehr“ anzeigen",
+                "Zeigt links in der oberen Navigationsleiste die Schaltfläche „Mehr“ für ausgeblendete Schaltflächen an.",
+                "Schaltfläche „{item}“ anzeigen",
+                "Zeigt die Schaltfläche „{item}“ in der oberen Navigationsleiste an."
+            ),
+            fr: neo(
+                "Plus d’actions",
+                "Afficher le bouton Plus",
+                "Affiche le bouton Plus à gauche de la barre supérieure du navigateur pour accéder aux boutons masqués.",
+                "Afficher le bouton « {item} »",
+                "Affiche le bouton « {item} » dans la barre supérieure du navigateur."
+            ),
+            "es-ES": neo(
+                "Más acciones",
+                "Mostrar botón Más",
+                "Muestra el botón Más a la izquierda de la barra superior del navegador para los botones ocultos.",
+                "Mostrar botón «{item}»",
+                "Muestra el botón «{item}» en la barra superior del navegador."
+            ),
+            "pt-BR": neo(
+                "Mais ações",
+                "Mostrar botão Mais",
+                "Exibe o botão Mais à esquerda da barra superior do navegador para acessar botões ocultos.",
+                "Mostrar botão “{item}”",
+                "Exibe o botão “{item}” na barra superior do navegador."
+            ),
+            "pt-PT": neo(
+                "Mais ações",
+                "Mostrar botão Mais",
+                "Mostra o botão Mais à esquerda da barra superior do navegador para aceder aos botões ocultos.",
+                "Mostrar botão “{item}”",
+                "Mostra o botão “{item}” na barra superior do navegador."
+            ),
+            it: neo(
+                "Altre azioni",
+                "Mostra pulsante Altro",
+                "Mostra il pulsante Altro a sinistra della barra superiore del navigatore per i pulsanti nascosti.",
+                "Mostra pulsante «{item}»",
+                "Mostra il pulsante «{item}» nella barra superiore del navigatore."
+            ),
+            ru: neo(
+                "Другие действия",
+                "Показать кнопку «Ещё»",
+                "Показывает кнопку «Ещё» слева на верхней панели навигатора для скрытых кнопок.",
+                "Показать кнопку «{item}»",
+                "Показывает кнопку «{item}» на верхней панели навигатора."
+            ),
+            uk: neo(
+                "Інші дії",
+                "Показувати кнопку «Ще»",
+                "Показує кнопку «Ще» ліворуч на верхній панелі навігатора для прихованих кнопок.",
+                "Показувати кнопку «{item}»",
+                "Показує кнопку «{item}» на верхній панелі навігатора."
+            ),
+            pl: neo(
+                "Więcej działań",
+                "Pokaż przycisk Więcej",
+                "Wyświetla przycisk Więcej po lewej stronie górnego paska nawigatora dla ukrytych przycisków.",
+                "Pokaż przycisk „{item}”",
+                "Wyświetla przycisk „{item}” na górnym pasku nawigatora."
+            ),
+            nl: neo(
+                "Meer acties",
+                "Knop Meer tonen",
+                "Toont de knop Meer links in de bovenste balk van de navigator voor verborgen knoppen.",
+                "Knop ‘{item}’ tonen",
+                "Toont de knop ‘{item}’ in de bovenste balk van de navigator."
+            ),
+            tr: neo(
+                "Diğer işlemler",
+                "Daha fazla düğmesini göster",
+                "Gizlenen düğmelere erişmek için gezgin üst çubuğunun solunda Daha fazla düğmesini gösterir.",
+                "“{item}” düğmesini göster",
+                "Gezgin üst çubuğunda “{item}” düğmesini gösterir."
+            ),
+            vi: neo(
+                "Thao tác khác",
+                "Hiện nút Thêm",
+                "Hiển thị nút Thêm ở bên trái thanh trên của trình điều hướng để truy cập các nút bị ẩn.",
+                "Hiện nút “{item}”",
+                "Hiển thị nút “{item}” trên thanh trên cùng của trình điều hướng."
+            ),
+            id: neo(
+                "Tindakan lainnya",
+                "Tampilkan tombol Lainnya",
+                "Menampilkan tombol Lainnya di kiri bilah atas navigator untuk mengakses tombol tersembunyi.",
+                "Tampilkan tombol “{item}”",
+                "Menampilkan tombol “{item}” di bilah atas navigator."
+            ),
+            th: neo(
+                "การดำเนินการเพิ่มเติม",
+                "แสดงปุ่มเพิ่มเติม",
+                "แสดงปุ่มเพิ่มเติมทางซ้ายของแถบด้านบนของตัวนำทางสำหรับปุ่มที่ซ่อนไว้",
+                "แสดงปุ่ม “{item}”",
+                "แสดงปุ่ม “{item}” ในแถบด้านบนของตัวนำทาง"
+            ),
+            ar: neo(
+                "مزيد من الإجراءات",
+                "إظهار زر المزيد",
+                "يعرض زر المزيد يسار الشريط العلوي للوحة التنقل للوصول إلى الأزرار المخفية.",
+                "إظهار زر «{item}»",
+                "يعرض زر «{item}» في الشريط العلوي للوحة التنقل."
+            ),
+            fa: neo(
+                "اقدامات بیشتر",
+                "نمایش دکمه بیشتر",
+                "دکمه بیشتر را در سمت چپ نوار بالای ناوبر برای دسترسی به دکمه‌های پنهان نمایش می‌دهد.",
+                "نمایش دکمه «{item}»",
+                "دکمه «{item}» را در نوار بالای ناوبر نمایش می‌دهد."
+            ),
+            he: neo(
+                "פעולות נוספות",
+                "הצג כפתור עוד",
+                "מציג את כפתור עוד משמאל לסרגל העליון של חלונית הניווט עבור כפתורים מוסתרים.",
+                "הצג כפתור “{item}”",
+                "מציג את כפתור “{item}” בסרגל העליון של חלונית הניווט."
+            ),
+            cs: neo(
+                "Další akce",
+                "Zobrazit tlačítko Další",
+                "Zobrazí tlačítko Další vlevo na horní liště navigátoru pro skrytá tlačítka.",
+                "Zobrazit tlačítko „{item}“",
+                "Zobrazí tlačítko „{item}“ na horní liště navigátoru."
+            ),
+            sk: neo(
+                "Ďalšie akcie",
+                "Zobraziť tlačidlo Viac",
+                "Zobrazí tlačidlo Viac vľavo na hornom paneli navigátora pre skryté tlačidlá.",
+                "Zobraziť tlačidlo „{item}“",
+                "Zobrazí tlačidlo „{item}“ na hornom paneli navigátora."
+            ),
+            hu: neo(
+                "További műveletek",
+                "Továbbiak gomb megjelenítése",
+                "Megjeleníti a Továbbiak gombot a navigátor felső sávjának bal oldalán a rejtett gombokhoz.",
+                "A „{item}” gomb megjelenítése",
+                "Megjeleníti a „{item}” gombot a navigátor felső sávjában."
+            ),
+            ro: neo(
+                "Mai multe acțiuni",
+                "Afișează butonul Mai multe",
+                "Afișează butonul Mai multe în stânga barei de sus a navigatorului pentru butoanele ascunse.",
+                "Afișează butonul „{item}”",
+                "Afișează butonul „{item}” în bara de sus a navigatorului."
+            ),
+            bg: neo(
+                "Още действия",
+                "Показване на бутона „Още“",
+                "Показва бутона „Още“ вляво в горната лента на навигатора за скритите бутони.",
+                "Показване на бутона „{item}“",
+                "Показва бутона „{item}“ в горната лента на навигатора."
+            ),
+            da: neo(
+                "Flere handlinger",
+                "Vis knappen Mere",
+                "Viser knappen Mere til venstre i navigatorens øverste bjælke til skjulte knapper.",
+                "Vis knappen “{item}”",
+                "Viser knappen “{item}” i navigatorens øverste bjælke."
+            ),
+            "sv-SE": neo(
+                "Fler åtgärder",
+                "Visa knappen Mer",
+                "Visar knappen Mer till vänster i navigeringspanelens övre fält för dolda knappar.",
+                "Visa knappen ”{item}”",
+                "Visar knappen ”{item}” i navigeringspanelens övre fält."
+            ),
+            nb: neo(
+                "Flere handlinger",
+                "Vis knappen Mer",
+                "Viser knappen Mer til venstre på topplinjen i navigasjonspanelet for skjulte knapper.",
+                "Vis knappen «{item}»",
+                "Viser knappen «{item}» på topplinjen i navigasjonspanelet."
+            ),
+            "nn-NO": neo(
+                "Fleire handlingar",
+                "Vis knappen Meir",
+                "Viser knappen Meir til venstre på topplina i navigasjonspanelet for gøymde knappar.",
+                "Vis knappen «{item}»",
+                "Viser knappen «{item}» på topplina i navigasjonspanelet."
+            ),
+            fi: neo(
+                "Lisää toimintoja",
+                "Näytä Lisää-painike",
+                "Näyttää Lisää-painikkeen navigointipaneelin yläpalkin vasemmassa reunassa piilotetuille painikkeille.",
+                "Näytä ”{item}” -painike",
+                "Näyttää ”{item}” -painikkeen navigointipaneelin yläpalkissa."
+            ),
+            et: neo(
+                "Rohkem toiminguid",
+                "Kuva nupp Rohkem",
+                "Kuvab peidetud nuppude jaoks navigeerimispaneeli ülariba vasakus servas nupu Rohkem.",
+                "Kuva nupp „{item}”",
+                "Kuvab navigeerimispaneeli ülaribal nupu „{item}”."
+            ),
+            lt: neo(
+                "Daugiau veiksmų",
+                "Rodyti mygtuką Daugiau",
+                "Kairėje naršymo skydelio viršutinės juostos pusėje rodo paslėptų mygtukų meniu mygtuką „Daugiau“.",
+                "Rodyti mygtuką „{item}“",
+                "Rodo mygtuką „{item}“ naršymo skydelio viršutinėje juostoje."
+            ),
+            el: neo(
+                "Περισσότερες ενέργειες",
+                "Εμφάνιση κουμπιού Περισσότερα",
+                "Εμφανίζει το κουμπί Περισσότερα στα αριστερά της επάνω μπάρας του πίνακα για τα κρυφά κουμπιά.",
+                "Εμφάνιση κουμπιού «{item}»",
+                "Εμφανίζει το κουμπί «{item}» στην επάνω μπάρα του πίνακα."
+            ),
+            ca: neo(
+                "Més accions",
+                "Mostra el botó Més",
+                "Mostra el botó Més a l’esquerra de la barra superior del navegador per als botons ocults.",
+                "Mostra el botó «{item}»",
+                "Mostra el botó «{item}» a la barra superior del navegador."
+            ),
+            eu: neo(
+                "Ekintza gehiago",
+                "Erakutsi Gehiago botoia",
+                "Ezkutatutako botoietarako Gehiago botoia erakusten du nabigazio-panelaren goiko barraren ezkerrean.",
+                "Erakutsi “{item}” botoia",
+                "“{item}” botoia erakusten du nabigazio-panelaren goiko barran."
+            ),
+            bs: neo(
+                "Više radnji",
+                "Prikaži dugme Više",
+                "Prikazuje dugme Više lijevo na gornjoj traci navigatora za skrivena dugmad.",
+                "Prikaži dugme “{item}”",
+                "Prikazuje dugme “{item}” na gornjoj traci navigatora."
+            ),
+            cy: neo(
+                "Rhagor o weithredoedd",
+                "Dangos y botwm Rhagor",
+                "Yn dangos y botwm Rhagor ar ochr chwith bar uchaf y llywiwr ar gyfer botymau cudd.",
+                "Dangos y botwm “{item}”",
+                "Yn dangos y botwm “{item}” ym mar uchaf y llywiwr."
+            ),
+            "ga-IE": neo(
+                "Tuilleadh gníomhartha",
+                "Taispeáin cnaipe Tuilleadh",
+                "Taispeánann sé an cnaipe Tuilleadh ar chlé i mbarra uachtarach an nascleanúna do chnaipí i bhfolach.",
+                "Taispeáin an cnaipe “{item}”",
+                "Taispeánann sé an cnaipe “{item}” i mbarra uachtarach an nascleanúna."
+            ),
+            is: neo(
+                "Fleiri aðgerðir",
+                "Sýna Meira hnappinn",
+                "Sýnir Meira hnappinn vinstra megin á efstu stiku yfirlitsspjaldsins fyrir falda hnappa.",
+                "Sýna hnappinn „{item}“",
+                "Sýnir hnappinn „{item}“ á efstu stiku yfirlitsspjaldsins."
+            ),
+        };
+
+        const mc = (
+            navMoreHeading,
+            navMoreDesc,
+            navMoreDisabled,
+            navMoreDescFmt,
+            ctxMoreHeading,
+            ctxMoreDesc,
+            ctxMoreDisabled,
+            ctxMoreDescFmt
+        ) => ({
+            navMoreHeading,
+            navMoreDesc,
+            navMoreDisabled,
+            navMoreDescFmt,
+            ctxMoreHeading,
+            ctxMoreDesc,
+            ctxMoreDisabled,
+            ctxMoreDescFmt,
+        });
+
+        const MORE_CONTENT_BASE_EN = mc(
+            "“More” Button Menu Items",
+            "Shown in the navigator “More” menu when hidden from the top bar and enabled here.",
+            "The “More” button is currently turned off. Enable “Show More button” above to configure its items.",
+            "Show “{item}” in the navigator “More” menu when hidden from the top bar.",
+            "“More Actions” Menu Items",
+            "Shown in the “More Actions” submenu when hidden from the main Tab Tree menu and enabled here.",
+            "The “More Actions” submenu is currently turned off. Enable “Show ‘More Actions’” above to configure its items.",
+            "Show “{item}” in the “More Actions” submenu when hidden from the main menu."
+        );
+
+        const MORE_CONTENT_OVERRIDES = {
+            "en-US": MORE_CONTENT_BASE_EN,
+            "en-GB": MORE_CONTENT_BASE_EN,
+            "zh-CN": mc(
+                "「更多」按钮显示内容",
+                "当对应按钮未在顶栏显示且此处开启时，会收纳进「更多」按钮菜单中。",
+                "「更多」按钮当前已关闭；开启上方「显示更多按钮」后即可配置其中内容。",
+                "当「{item}」未在顶栏显示时，放入「更多」菜单中显示。",
+                "「更多操作」菜单显示内容",
+                "当对应菜单项未在一级右键菜单显示且此处开启时，会收录至「更多操作」子菜单中。",
+                "「更多操作」子菜单当前已关闭；开启上方「显示『更多操作』」后即可配置其中内容。",
+                "当「{item}」未在一级右键菜单显示时，放入「更多操作」子菜单中显示。"
+            ),
+            "zh-TW": mc(
+                "「更多」按鈕顯示內容",
+                "當對應按鈕未在頂欄顯示且此處開啟時，會收納進「更多」按鈕選單中。",
+                "「更多」按鈕目前為關閉狀態；開啟上方「顯示更多按鈕」後即可設定其中內容。",
+                "當「{item}」未在頂欄顯示時，放入「更多」選單中顯示。",
+                "「更多操作」選單顯示內容",
+                "當對應選單項目未在一級右鍵選單顯示且此處開啟時，會收錄至「更多操作」子選單中。",
+                "「更多操作」子選單目前為關閉狀態；開啟上方「顯示『更多操作』」後即可設定其中內容。",
+                "當「{item}」未在一級右鍵選單顯示時，放入「更多操作」子選單中顯示。"
+            ),
+            ja: mc(
+                "「その他」ボタンの表示内容",
+                "上部バーで非表示かつここで有効な項目を「その他」メニューに表示します。",
+                "「その他」ボタンは現在オフです。上で「『その他』ボタンを表示」を有効にすると設定できます。",
+                "「{item}」が上部バーにない場合、「その他」メニューに表示します。",
+                "「その他の操作」メニューの表示内容",
+                "メインメニューで非表示かつここで有効な項目を「その他の操作」に表示します。",
+                "「その他の操作」は現在オフです。上で「『その他の操作』を表示」を有効にすると設定できます。",
+                "「{item}」がメインメニューにない場合、「その他の操作」に表示します。"
+            ),
+            ko: mc(
+                "‘더 보기’ 버튼 표시 항목",
+                "상단 모음에서 숨겨지고 여기서 활성화된 버튼을 ‘더 보기’ 메뉴에 표시합니다.",
+                "‘더 보기’ 버튼이 현재 꺼져 있습니다. 위에서 ‘더 보기 버튼 표시’를 켜면 항목을 설정할 수 있습니다.",
+                "‘{item}’ 항목이 상단 모음에 없을 때 ‘더 보기’ 메뉴에 표시합니다.",
+                "‘더 많은 작업’ 메뉴 표시 항목",
+                "기본 메뉴에서 숨겨지고 여기서 활성화된 항목을 ‘더 많은 작업’ 하위 메뉴에 표시합니다.",
+                "‘더 많은 작업’ 메뉴가 현재 꺼져 있습니다. 위에서 ‘더 많은 작업 표시’를 켜면 항목을 설정할 수 있습니다.",
+                "‘{item}’ 항목이 기본 메뉴에 없을 때 ‘더 많은 작업’ 메뉴에 표시합니다."
+            ),
+            de: mc(
+                "Inhalt der Schaltfläche „Mehr“",
+                "Ausgeblendete Schaltflächen der oberen Leiste erscheinen hier im Menü „Mehr“, sofern aktiviert.",
+                "Die Schaltfläche „Mehr“ ist deaktiviert. Aktivieren Sie sie oben, um ihre Einträge festzulegen.",
+                "„{item}“ im Menü „Mehr“ anzeigen, wenn oben ausgeblendet.",
+                "Inhalt des Menüs „Weitere Aktionen“",
+                "Ausgeblendete Einträge des Hauptmenüs erscheinen in „Weitere Aktionen“, sofern aktiviert.",
+                "Das Untermenü „Weitere Aktionen“ ist deaktiviert. Aktivieren Sie es oben, um seine Einträge festzulegen.",
+                "„{item}“ unter „Weitere Aktionen“ anzeigen, wenn im Hauptmenü ausgeblendet."
+            ),
+            fr: mc(
+                "Contenu du bouton « Plus »",
+                "Les boutons masqués de la barre supérieure apparaissent dans « Plus » lorsqu’ils sont activés ici.",
+                "Le bouton « Plus » est désactivé. Activez-le ci-dessus pour configurer son contenu.",
+                "Afficher « {item} » dans le menu « Plus » lorsqu’il est masqué en haut.",
+                "Contenu du menu « Plus d’actions »",
+                "Les éléments masqués du menu principal apparaissent dans « Plus d’actions » lorsqu’ils sont activés ici.",
+                "Le sous-menu « Plus d’actions » est désactivé. Activez-le ci-dessus pour configurer son contenu.",
+                "Afficher « {item} » dans « Plus d’actions » lorsqu’il est masqué du menu principal."
+            ),
+            "es-ES": mc(
+                "Elementos del botón «Más»",
+                "Los botones ocultos de la barra superior se muestran en «Más» si están activados aquí.",
+                "El botón «Más» está desactivado. Actívalo arriba para configurar sus elementos.",
+                "Mostrar «{item}» en el menú «Más» cuando esté oculto arriba.",
+                "Elementos del menú «Más acciones»",
+                "Las opciones ocultas del menú principal se muestran en «Más acciones» si están activadas aquí.",
+                "El submenú «Más acciones» está desactivado. Actívalo arriba para configurar sus elementos.",
+                "Mostrar «{item}» en «Más acciones» cuando esté oculto del menú principal."
+            ),
+            "pt-BR": mc(
+                "Itens do botão “Mais”",
+                "Botões ocultos da barra superior aparecem em “Mais” quando ativados aqui.",
+                "O botão “Mais” está desativado. Ative-o acima para configurar seus itens.",
+                "Mostrar “{item}” no menu “Mais” quando oculto na barra superior.",
+                "Itens do menu “Mais ações”",
+                "Itens ocultos do menu principal aparecem em “Mais ações” quando ativados aqui.",
+                "O submenu “Mais ações” está desativado. Ative-o acima para configurar seus itens.",
+                "Mostrar “{item}” em “Mais ações” quando oculto do menu principal."
+            ),
+            "pt-PT": mc(
+                "Itens do botão “Mais”",
+                "Botões ocultos da barra superior aparecem em “Mais” quando ativados aqui.",
+                "O botão “Mais” está desativado. Ative-o acima para configurar os seus itens.",
+                "Mostrar “{item}” no menu “Mais” quando oculto na barra superior.",
+                "Itens do menu “Mais ações”",
+                "Itens ocultos do menu principal aparecem em “Mais ações” quando ativados aqui.",
+                "O submenu “Mais ações” está desativado. Ative-o acima para configurar os seus itens.",
+                "Mostrar “{item}” em “Mais ações” quando oculto do menu principal."
+            ),
+            it: mc(
+                "Elementi del pulsante «Altro»",
+                "I pulsanti nascosti dalla barra superiore compaiono in «Altro» se abilitati qui.",
+                "Il pulsante «Altro» è disattivato. Abilitalo sopra per configurarne gli elementi.",
+                "Mostra «{item}» nel menu «Altro» se nascosto nella barra superiore.",
+                "Elementi del menu «Altre azioni»",
+                "Le voci nascoste dal menu principale compaiono in «Altre azioni» se abilitate qui.",
+                "Il sottomenu «Altre azioni» è disattivato. Abilitalo sopra per configurarne le voci.",
+                "Mostra «{item}» in «Altre azioni» se nascosto nel menu principale."
+            ),
+            ru: mc(
+                "Содержимое кнопки «Ещё»",
+                "Скрытые с верхней панели кнопки отображаются в меню «Ещё», если они включены здесь.",
+                "Кнопка «Ещё» сейчас отключена. Включите её выше, чтобы настроить содержимое.",
+                "Показывать «{item}» в меню «Ещё», когда кнопка скрыта сверху.",
+                "Содержимое меню «Другие действия»",
+                "Скрытые из основного меню пункты отображаются в «Другие действия», если они включены здесь.",
+                "Подменю «Другие действия» сейчас отключено. Включите его выше, чтобы настроить содержимое.",
+                "Показывать «{item}» в подменю «Другие действия», когда пункт скрыт в основном меню."
+            ),
+            uk: mc(
+                "Вміст кнопки «Ще»",
+                "Приховані з верхньої панелі кнопки показуються в меню «Ще», якщо їх увімкнено тут.",
+                "Кнопка «Ще» зараз вимкнена. Увімкніть її вище, щоб налаштувати вміст.",
+                "Показувати «{item}» у меню «Ще», коли кнопку приховано вгорі.",
+                "Вміст меню «Інші дії»",
+                "Приховані з основного меню пункти показуються в «Інші дії», якщо їх увімкнено тут.",
+                "Підменю «Інші дії» зараз вимкнене. Увімкніть його вище, щоб налаштувати вміст.",
+                "Показувати «{item}» у підменю «Інші дії», коли пункт приховано в основному меню."
+            ),
+            pl: mc(
+                "Zawartość przycisku „Więcej”",
+                "Przyciski ukryte z górnego paska trafiają do menu „Więcej”, jeśli są tu włączone.",
+                "Przycisk „Więcej” jest wyłączony. Włącz go powyżej, aby skonfigurować jego elementy.",
+                "Pokaż „{item}” w menu „Więcej”, gdy przycisk jest ukryty na górnym pasku.",
+                "Zawartość menu „Więcej działań”",
+                "Pozycje ukryte z głównego menu trafiają do „Więcej działań”, jeśli są tu włączone.",
+                "Podmenu „Więcej działań” jest wyłączone. Włącz je powyżej, aby skonfigurować jego pozycje.",
+                "Pokaż „{item}” w podmenu „Więcej działań”, gdy pozycja jest ukryta w menu głównym."
+            ),
+            nl: mc(
+                "Inhoud van knop ‘Meer’",
+                "Knoppen die op de bovenste balk zijn verborgen verschijnen in ‘Meer’ wanneer ze hier zijn ingeschakeld.",
+                "De knop ‘Meer’ is uitgeschakeld. Schakel deze hierboven in om de items te beheren.",
+                "‘{item}’ in het menu ‘Meer’ tonen wanneer bovenaan verborgen.",
+                "Inhoud van menu ‘Meer acties’",
+                "Items die in het hoofdmenu zijn verborgen verschijnen in ‘Meer acties’ wanneer ze hier zijn ingeschakeld.",
+                "Het submenu ‘Meer acties’ is uitgeschakeld. Schakel het hierboven in om de items te beheren.",
+                "‘{item}’ in ‘Meer acties’ tonen wanneer in het hoofdmenu verborgen."
+            ),
+            tr: mc(
+                "“Daha fazla” Düğmesi Öğeleri",
+                "Üst çubukta gizlenen düğmeler burada etkinse “Daha fazla” menüsünde gösterilir.",
+                "“Daha fazla” düğmesi kapalı. Öğelerini ayarlamak için yukarıdan etkinleştirin.",
+                "Üst çubuktan gizlendiğinde “{item}” öğesini “Daha fazla” menüsünde göster.",
+                "“Diğer işlemler” Menüsü Öğeleri",
+                "Ana menüde gizlenen öğeler burada etkinse “Diğer işlemler” alt menüsünde gösterilir.",
+                "“Diğer işlemler” alt menüsü kapalı. Öğelerini ayarlamak için yukarıdan etkinleştirin.",
+                "Ana menüden gizlendiğinde “{item}” öğesini “Diğer işlemler” menüsünde göster."
+            ),
+            vi: mc(
+                "Mục trong nút “Thêm”",
+                "Các nút bị ẩn khỏi thanh trên sẽ xuất hiện trong menu “Thêm” khi được bật tại đây.",
+                "Nút “Thêm” hiện đang tắt. Bật “Hiện nút Thêm” ở trên để tùy chỉnh các mục.",
+                "Hiển thị “{item}” trong menu “Thêm” khi bị ẩn trên thanh trên.",
+                "Mục trong menu “Thao tác khác”",
+                "Các mục bị ẩn khỏi menu chính sẽ xuất hiện trong “Thao tác khác” khi được bật tại đây.",
+                "Menu con “Thao tác khác” hiện đang tắt. Bật ở trên để tùy chỉnh các mục.",
+                "Hiển thị “{item}” trong “Thao tác khác” khi bị ẩn khỏi menu chính."
+            ),
+            id: mc(
+                "Item Menu Tombol “Lainnya”",
+                "Tombol yang disembunyikan dari bilah atas akan tampil di menu “Lainnya” jika diaktifkan di sini.",
+                "Tombol “Lainnya” sedang nonaktif. Aktifkan di atas untuk mengatur itemnya.",
+                "Tampilkan “{item}” di menu “Lainnya” saat disembunyikan dari bilah atas.",
+                "Item Menu “Tindakan lainnya”",
+                "Item yang disembunyikan dari menu utama akan tampil di “Tindakan lainnya” jika diaktifkan di sini.",
+                "Submenu “Tindakan lainnya” sedang nonaktif. Aktifkan di atas untuk mengatur itemnya.",
+                "Tampilkan “{item}” di “Tindakan lainnya” saat disembunyikan dari menu utama."
+            ),
+            th: mc(
+                "รายการในปุ่ม “เพิ่มเติม”",
+                "ปุ่มที่ซ่อนจากแถบด้านบนจะแสดงในเมนู “เพิ่มเติม” เมื่อเปิดใช้งานที่นี่",
+                "ปุ่ม “เพิ่มเติม” ปิดอยู่ เปิด “แสดงปุ่มเพิ่มเติม” ด้านบนเพื่อตั้งค่ารายการ",
+                "แสดง “{item}” ในเมนู “เพิ่มเติม” เมื่อซ่อนจากแถบด้านบน",
+                "รายการในเมนู “การดำเนินการเพิ่มเติม”",
+                "รายการที่ซ่อนจากเมนูหลักจะแสดงใน “การดำเนินการเพิ่มเติม” เมื่อเปิดใช้งานที่นี่",
+                "เมนูย่อย “การดำเนินการเพิ่มเติม” ปิดอยู่ เปิดใช้งานด้านบนเพื่อตั้งค่ารายการ",
+                "แสดง “{item}” ใน “การดำเนินการเพิ่มเติม” เมื่อซ่อนจากเมนูหลัก"
+            ),
+            ar: mc(
+                "محتويات زر «المزيد»",
+                "تظهر الأزرار المخفية من الشريط العلوي في قائمة «المزيد» عند تفعيلها هنا.",
+                "زر «المزيد» معطل حالياً. فعّله أعلاه لتحديد محتوياته.",
+                "إظهار «{item}» في قائمة «المزيد» عند إخفائه من الشريط العلوي.",
+                "محتويات قائمة «مزيد من الإجراءات»",
+                "تظهر العناصر المخفية من القائمة الرئيسية في «مزيد من الإجراءات» عند تفعيلها هنا.",
+                "القائمة الفرعية «مزيد من الإجراءات» معطلة حالياً. فعّلها أعلاه لتحديد محتوياتها.",
+                "إظهار «{item}» في «مزيد من الإجراءات» عند إخفائه من القائمة الرئيسية."
+            ),
+            fa: mc(
+                "گزینه‌های دکمه «بیشتر»",
+                "دکمه‌های پنهان‌شده از نوار بالا در صورت فعال بودن در اینجا، در منوی «بیشتر» نمایش داده می‌شوند.",
+                "دکمه «بیشتر» خاموش است. برای تنظیم موارد آن، گزینه بالا را روشن کنید.",
+                "نمایش «{item}» در منوی «بیشتر» هنگام پنهان بودن در نوار بالا.",
+                "گزینه‌های منوی «اقدامات بیشتر»",
+                "گزینه‌های پنهان‌شده از منوی اصلی در صورت فعال بودن در اینجا، در زیرمنوی «اقدامات بیشتر» نمایش داده می‌شوند.",
+                "زیرمنوی «اقدامات بیشتر» خاموش است. برای تنظیم موارد آن، گزینه بالا را روشن کنید.",
+                "نمایش «{item}» در «اقدامات بیشتر» هنگام پنهان بودن در منوی اصلی."
+            ),
+            he: mc(
+                "פריטי כפתור “עוד”",
+                "כפתורים שהוסתרו מהסרגל העליון יוצגו בתפריט “עוד” אם הם מופעלים כאן.",
+                "כפתור “עוד” כבוי כעת. הפעל אותו למעלה כדי להגדיר את הפריטים שבו.",
+                "הצג את “{item}” בתפריט “עוד” כאשר הוא מוסתר מהסרגל העליון.",
+                "פריטי תפריט “פעולות נוספות”",
+                "פריטים שהוסתרו מהתפריט הראשי יוצגו בתת-תפריט “פעולות נוספות” אם הם מופעלים כאן.",
+                "תת-התפריט “פעולות נוספות” כבוי כעת. הפעל אותו למעלה כדי להגדיר את הפריטים שבו.",
+                "הצג את “{item}” ב“פעולות נוספות” כאשר הוא מוסתר מהתפריט הראשי."
+            ),
+            cs: mc(
+                "Položky tlačítka „Další“",
+                "Tlačítka skrytá z horní lišty se zobrazí v nabídce „Další“, pokud jsou zde povolena.",
+                "Tlačítko „Další“ je vypnuto. Zapněte jej výše pro nastavení položek.",
+                "Zobrazit „{item}“ v nabídce „Další“, když je skryté v horní liště.",
+                "Položky nabídky „Další akce“",
+                "Položky skryté z hlavní nabídky se zobrazí v „Další akce“, pokud jsou zde povoleny.",
+                "Podnabídka „Další akce“ je vypnuta. Zapněte ji výše pro nastavení položek.",
+                "Zobrazit „{item}“ v „Další akce“, když je skryté v hlavní nabídce."
+            ),
+            sk: mc(
+                "Položky tlačidla „Viac“",
+                "Tlačidlá skryté z horného panela sa zobrazia v ponuke „Viac“, ak sú tu povolené.",
+                "Tlačidlo „Viac“ je vypnuté. Zapnite ho vyššie na nastavenie položiek.",
+                "Zobraziť „{item}“ v ponuke „Viac“, keď je skryté v hornom paneli.",
+                "Položky ponuky „Ďalšie akcie“",
+                "Položky skryté z hlavnej ponuky sa zobrazia v „Ďalšie akcie“, ak sú tu povolené.",
+                "Podponuka „Ďalšie akcie“ je vypnutá. Zapnite ju vyššie na nastavenie položiek.",
+                "Zobraziť „{item}“ v „Ďalšie akcie“, keď je skryté v hlavnej ponuke."
+            ),
+            hu: mc(
+                "A „Továbbiak” gomb elemei",
+                "A felső sávról elrejtett gombok itt engedélyezve jelennek meg a „Továbbiak” menüben.",
+                "A „Továbbiak” gomb ki van kapcsolva. Kapcsolja be fentebb az elemek beállításához.",
+                "A „{item}” megjelenítése a „Továbbiak” menüben, ha a sávon rejtve van.",
+                "A „További műveletek” menü elemei",
+                "A főmenüből elrejtett elemek itt engedélyezve jelennek meg a „További műveletek” almenüben.",
+                "A „További műveletek” almenü ki van kapcsolva. Kapcsolja be fentebb a beállításhoz.",
+                "A „{item}” megjelenítése a „További műveletek” menüben, ha a főmenüben rejtve van."
+            ),
+            ro: mc(
+                "Elementele butonului „Mai multe”",
+                "Butoanele ascunse din bara de sus apar în meniul „Mai multe” dacă sunt activate aici.",
+                "Butonul „Mai multe” este dezactivat. Activați-l mai sus pentru a-i configura conținutul.",
+                "Afișează „{item}” în meniul „Mai multe” când este ascuns în bara de sus.",
+                "Elementele meniului „Mai multe acțiuni”",
+                "Elementele ascunse din meniul principal apar în „Mai multe acțiuni” dacă sunt activate aici.",
+                "Submeniul „Mai multe acțiuni” este dezactivat. Activați-l mai sus pentru a-i configura conținutul.",
+                "Afișează „{item}” în „Mai multe acțiuni” când este ascuns din meniul principal."
+            ),
+            bg: mc(
+                "Елементи на бутона „Още“",
+                "Скритите от горната лента бутони се показват в менюто „Още“, ако са разрешени тук.",
+                "Бутонът „Още“ е изключен. Включете го по-горе, за да настроите елементите му.",
+                "Показване на „{item}“ в менюто „Още“, когато е скрито в горната лента.",
+                "Елементи на менюто „Още действия“",
+                "Скритите от основното меню елементи се показват в „Още действия“, ако са разрешени тук.",
+                "Подменюто „Още действия“ е изключено. Включете го по-горе, за да настроите елементите му.",
+                "Показване на „{item}“ в „Още действия“, когато е скрито в основното меню."
+            ),
+            da: mc(
+                "Indhold i knappen “Mere”",
+                "Knapper skjult fra den øverste bjælke vises i menuen “Mere”, når de er aktiveret her.",
+                "Knappen “Mere” er slået fra. Slå den til ovenfor for at vælge dens elementer.",
+                "Vis “{item}” i menuen “Mere”, når den er skjult i den øverste bjælke.",
+                "Indhold i menuen “Flere handlinger”",
+                "Punkter skjult fra hovedmenuen vises i “Flere handlinger”, når de er aktiveret her.",
+                "Undermenuen “Flere handlinger” er slået fra. Slå den til ovenfor for at vælge dens punkter.",
+                "Vis “{item}” i “Flere handlinger”, når det er skjult i hovedmenuen."
+            ),
+            "sv-SE": mc(
+                "Innehåll i knappen ”Mer”",
+                "Knappar som döljs i det övre fältet visas i menyn ”Mer” när de är aktiverade här.",
+                "Knappen ”Mer” är avstängd. Aktivera den ovan för att välja dess alternativ.",
+                "Visa ”{item}” i menyn ”Mer” när knappen döljs i det övre fältet.",
+                "Innehåll i menyn ”Fler åtgärder”",
+                "Alternativ som döljs i huvudmenyn visas i ”Fler åtgärder” när de är aktiverade här.",
+                "Undermenyn ”Fler åtgärder” är avstängd. Aktivera den ovan för att välja dess alternativ.",
+                "Visa ”{item}” i ”Fler åtgärder” när alternativet döljs i huvudmenyn."
+            ),
+            nb: mc(
+                "Innhold i knappen «Mer»",
+                "Knapper som er skjult på topplinjen vises i menyen «Mer» når de er aktivert her.",
+                "Knappen «Mer» er slått av. Slå den på ovenfor for å velge innhold.",
+                "Vis «{item}» i menyen «Mer» når den er skjult på topplinjen.",
+                "Innhold i menyen «Flere handlinger»",
+                "Valg som er skjult i hovedmenyen vises i «Flere handlinger» når de er aktivert her.",
+                "Undermenyen «Flere handlinger» er slått av. Slå den på ovenfor for å velge innhold.",
+                "Vis «{item}» i «Flere handlinger» når det er skjult i hovedmenyen."
+            ),
+            "nn-NO": mc(
+                "Innhald i knappen «Meir»",
+                "Knappar som er gøymde på topplina vert viste i menyen «Meir» når dei er aktiverte her.",
+                "Knappen «Meir» er slått av. Slå han på ovanfor for å velje innhald.",
+                "Vis «{item}» i menyen «Meir» når han er gøymd på topplina.",
+                "Innhald i menyen «Fleire handlingar»",
+                "Val som er gøymde i hovudmenyen vert viste i «Fleire handlingar» når dei er aktiverte her.",
+                "Undermenyen «Fleire handlingar» er slått av. Slå han på ovanfor for å velje innhald.",
+                "Vis «{item}» i «Fleire handlingar» når det er gøymt i hovudmenyen."
+            ),
+            fi: mc(
+                "Lisää-painikkeen valikko",
+                "Yläpalkista piilotetut painikkeet näytetään Lisää-valikossa, kun ne ovat tässä käytössä.",
+                "Lisää-painike on pois käytöstä. Ota se käyttöön yllä muokataksesi sen sisältöä.",
+                "Näytä ”{item}” Lisää-valikossa, kun se on piilotettu yläpalkista.",
+                "Lisää toimintoja -valikko",
+                "Päävalikosta piilotetut kohteet näytetään Lisää toimintoja -alavalikossa, kun ne ovat tässä käytössä.",
+                "Lisää toimintoja -alavalikko on pois käytöstä. Ota se käyttöön yllä muokataksesi sen sisältöä.",
+                "Näytä ”{item}” Lisää toimintoja -valikossa, kun se on piilotettu päävalikosta."
+            ),
+            et: mc(
+                "Nupu „Rohkem” sisu",
+                "Ülaribal peidetud nupud kuvatakse menüüs „Rohkem”, kui need on siin lubatud.",
+                "Nupp „Rohkem” on välja lülitatud. Luba see ülal, et selle sisu seadistada.",
+                "Kuva „{item}” menüüs „Rohkem”, kui see on ülaribal peidetud.",
+                "Menüü „Rohkem toiminguid” sisu",
+                "Põhimenüüs peidetud kirjed kuvatakse alammenüüs „Rohkem toiminguid”, kui need on siin lubatud.",
+                "Alammenüü „Rohkem toiminguid” on välja lülitatud. Luba see ülal, et selle sisu seadistada.",
+                "Kuva „{item}” menüüs „Rohkem toiminguid”, kui see on põhimenüüs peidetud."
+            ),
+            lt: mc(
+                "Mygtuko „Daugiau“ elementai",
+                "Viršutinėje juostoje paslėpti mygtukai rodomi meniu „Daugiau“, jei čia įjungti.",
+                "Mygtukas „Daugiau“ išjungtas. Įjunkite jį aukščiau, kad galėtumėte pasirinkti elementus.",
+                "Rodyti „{item}“ meniu „Daugiau“, kai paslėpta viršutinėje juostoje.",
+                "Meniu „Daugiau veiksmų“ elementai",
+                "Pagrindiniame meniu paslėpti punktai rodomi „Daugiau veiksmų“, jei čia įjungti.",
+                "Submeniu „Daugiau veiksmų“ išjungtas. Įjunkite jį aukščiau, kad pasirinktumėte punktus.",
+                "Rodyti „{item}“ meniu „Daugiau veiksmų“, kai paslėpta pagrindiniame meniu."
+            ),
+            el: mc(
+                "Περιεχόμενα κουμπιού «Περισσότερα»",
+                "Τα κουμπιά που είναι κρυφά στην επάνω μπάρα εμφανίζονται στο μενού «Περισσότερα» εφόσον ενεργοποιηθούν εδώ.",
+                "Το κουμπί «Περισσότερα» είναι απενεργοποιημένο. Ενεργοποιήστε το παραπάνω για να ρυθμίσετε το περιεχόμενό του.",
+                "Εμφάνιση «{item}» στο μενού «Περισσότερα» όταν είναι κρυφό στην επάνω μπάρα.",
+                "Περιεχόμενα μενού «Περισσότερες ενέργειες»",
+                "Τα στοιχεία που είναι κρυφά στο κύριο μενού εμφανίζονται στις «Περισσότερες ενέργειες» εφόσον ενεργοποιηθούν εδώ.",
+                "Το υπομενού «Περισσότερες ενέργειες» είναι απενεργοποιημένο. Ενεργοποιήστε το παραπάνω για να το ρυθμίσετε.",
+                "Εμφάνιση «{item}» στις «Περισσότερες ενέργειες» όταν είναι κρυφό στο κύριο μενού."
+            ),
+            ca: mc(
+                "Elements del botó «Més»",
+                "Els botons ocults a la barra superior es mostren al menú «Més» si s’activen aquí.",
+                "El botó «Més» està desactivat. Activeu-lo a dalt per configurar-ne els elements.",
+                "Mostra «{item}» al menú «Més» quan estigui ocult a la barra superior.",
+                "Elements del menú «Més accions»",
+                "Les opcions ocultes al menú principal es mostren a «Més accions» si s’activen aquí.",
+                "El submenú «Més accions» està desactivat. Activeu-lo a dalt per configurar-ne els elements.",
+                "Mostra «{item}» a «Més accions» quan estigui ocult al menú principal."
+            ),
+            eu: mc(
+                "“Gehiago” botoiaren edukiak",
+                "Goiko barran ezkutatutako botoiak “Gehiago” menuan erakusten dira hemen gaituta badaude.",
+                "“Gehiago” botoia desgaituta dago. Gaitu goian bere elementuak konfiguratzeko.",
+                "Erakutsi “{item}” “Gehiago” menuan goiko barran ezkutatuta dagoenean.",
+                "“Ekintza gehiago” menuaren edukiak",
+                "Menu nagusian ezkutatutako elementuak “Ekintza gehiago” azpimemuan erakusten dira hemen gaituta badaude.",
+                "“Ekintza gehiago” azpimenua desgaituta dago. Gaitu goian bere elementuak konfiguratzeko.",
+                "Erakutsi “{item}” “Ekintza gehiago” menuan menu nagusian ezkutatuta dagoenean."
+            ),
+            bs: mc(
+                "Stavke dugmeta “Više”",
+                "Dugmad skrivena na gornjoj traci prikazuju se u meniju “Više” ako su ovdje uključena.",
+                "Dugme “Više” je isključeno. Uključite ga iznad da podesite njegove stavke.",
+                "Prikaži “{item}” u meniju “Više” kada je skriveno na gornjoj traci.",
+                "Stavke menija “Više radnji”",
+                "Stavke skrivene u glavnom meniju prikazuju se u “Više radnji” ako su ovdje uključene.",
+                "Podmeni “Više radnji” je isključen. Uključite ga iznad da podesite njegove stavke.",
+                "Prikaži “{item}” u “Više radnji” kada je skriveno u glavnom meniju."
+            ),
+            cy: mc(
+                "Eitemau’r Botwm “Rhagor”",
+                "Mae botymau sydd wedi’u cuddio o’r bar uchaf yn ymddangos yn “Rhagor” os cânt eu galluogi yma.",
+                "Mae’r botwm “Rhagor” wedi’i analluogi. Galluogwch ef uchod i ffurfweddu ei eitemau.",
+                "Dangos “{item}” yn y ddewislen “Rhagor” pan fydd wedi’i guddio o’r bar uchaf.",
+                "Eitemau’r Ddewislen “Rhagor o weithredoedd”",
+                "Mae eitemau sydd wedi’u cuddio o’r prif ddewislen yn ymddangos yn “Rhagor o weithredoedd” os cânt eu galluogi yma.",
+                "Mae’r is-ddewislen “Rhagor o weithredoedd” wedi’i hanalluogi. Galluogwch hi uchod i ffurfweddu ei heitemau.",
+                "Dangos “{item}” yn “Rhagor o weithredoedd” pan fydd wedi’i guddio o’r prif ddewislen."
+            ),
+            "ga-IE": mc(
+                "Míreanna an Chnaipe “Tuilleadh”",
+                "Taispeántar cnaipí i bhfolach ón mbarr sa roghchlár “Tuilleadh” nuair a chumasaítear anseo iad.",
+                "Tá an cnaipe “Tuilleadh” múchta. Cumasaigh thuas é chun a mhíreanna a chumrú.",
+                "Taispeáin “{item}” sa roghchlár “Tuilleadh” nuair atá sé i bhfolach ón mbarr.",
+                "Míreanna an Roghchláir “Tuilleadh gníomhartha”",
+                "Taispeántar míreanna i bhfolach ón bpríomh-roghchlár i “Tuilleadh gníomhartha” nuair a chumasaítear anseo iad.",
+                "Tá an fo-roghchlár “Tuilleadh gníomhartha” múchta. Cumasaigh thuas é chun a mhíreanna a chumrú.",
+                "Taispeáin “{item}” i “Tuilleadh gníomhartha” nuair atá sé i bhfolach ón bpríomh-roghchlár."
+            ),
+            is: mc(
+                "Atriði í „Meira“ hnappnum",
+                "Hnappar sem eru faldir á efstu stikunni birtast í valmyndinni „Meira“ ef þeir eru virkjaðir hér.",
+                "„Meira“ hnappurinn er slökktur. Kveiktu á honum að ofan til að velja atriði hans.",
+                "Sýna „{item}“ í valmyndinni „Meira“ þegar það er falið á efstu stikunni.",
+                "Atriði í „Fleiri aðgerðir“",
+                "Atriði sem eru falin í aðalvalmyndinni birtast í „Fleiri aðgerðir“ ef þau eru virkjuð hér.",
+                "Undirvalmyndin „Fleiri aðgerðir“ er slökkt. Kveiktu á henni að ofan til að velja atriði.",
+                "Sýna „{item}“ í „Fleiri aðgerðir“ þegar það er falið í aðalvalmyndinni."
+            ),
+        };
+
+        const eh = (nav, ctx) => ({ nav, ctx });
+        const MORE_EMPTY_HINTS_EN = eh(
+            "All buttons are currently shown in the top bar. Uncheck any button above to configure it here.",
+            "All items are currently shown in the main context menu. Uncheck any item above to configure it here."
+        );
+        const MORE_EMPTY_HINTS = {
+            "en-US": MORE_EMPTY_HINTS_EN,
+            "en-GB": MORE_EMPTY_HINTS_EN,
+            "zh-CN": eh(
+                "当前所有按钮均已在顶栏显示；取消勾选上方任一顶栏按钮后，可在此控制它是否在「更多」菜单中显示。",
+                "当前所有菜单项均已在一级右键菜单显示；取消勾选上方任一菜单项后，可在此控制它是否在「更多操作」子菜单中显示。"
+            ),
+            "zh-TW": eh(
+                "目前所有按鈕皆已在頂欄顯示；取消勾選上方任一頂欄按鈕後，可在此控制是否放入「更多」選單。",
+                "目前所有選單項目皆已在一級右鍵選單顯示；取消勾選上方任一項目後，可在此控制是否放入「更多操作」子選單。"
+            ),
+            ja: eh(
+                "現在すべてのボタンが上部バーに表示されています。上でオフにした項目のみここで「その他」内の表示を設定できます。",
+                "現在すべての項目がメインメニューに表示されています。上でオフにした項目のみここで「その他の操作」内の表示を設定できます。"
+            ),
+            ko: eh(
+                "현재 모든 버튼이 상단 모음에 표시됩니다. 위에서 숨긴 항목만 여기서 ‘더 보기’ 표시 여부를 설정할 수 있습니다.",
+                "현재 모든 항목이 기본 메뉴에 표시됩니다. 위에서 숨긴 항목만 여기서 ‘더 많은 작업’ 표시 여부를 설정할 수 있습니다."
+            ),
+            de: eh(
+                "Alle Schaltflächen werden aktuell oben angezeigt. Deaktivieren Sie oben Einträge, um sie hier für „Mehr“ festzulegen.",
+                "Alle Einträge werden aktuell im Hauptmenü angezeigt. Deaktivieren Sie oben Einträge, um sie hier für „Weitere Aktionen“ festzulegen."
+            ),
+            fr: eh(
+                "Tous les boutons sont actuellement affichés en haut. Décochez-en ci-dessus pour les configurer dans « Plus ».",
+                "Tous les éléments sont affichés dans le menu principal. Décochez-en ci-dessus pour les configurer dans « Plus d’actions »."
+            ),
+            "es-ES": eh(
+                "Todos los botones se muestran arriba. Desmarca alguno para configurarlo aquí en «Más».",
+                "Todos los elementos se muestran en el menú principal. Desmarca alguno para configurarlo aquí en «Más acciones»."
+            ),
+            "pt-BR": eh(
+                "Todos os botões estão visíveis na barra superior. Desmarque algum acima para configurá-lo em “Mais”.",
+                "Todos os itens estão visíveis no menu principal. Desmarque algum acima para configurá-lo em “Mais ações”."
+            ),
+            "pt-PT": eh(
+                "Todos os botões estão visíveis na barra superior. Desmarque algum acima para o configurar em “Mais”.",
+                "Todos os itens estão visíveis no menu principal. Desmarque algum acima para o configurar em “Mais ações”."
+            ),
+            it: eh(
+                "Tutti i pulsanti sono già visibili nella barra superiore. Deseleziona un pulsante sopra per configurarlo in «Altro».",
+                "Tutte le voci sono già visibili nel menu principale. Deseleziona una voce sopra per configurarla in «Altre azioni»."
+            ),
+            ru: eh(
+                "Сейчас все кнопки показаны на верхней панели. Снимите флажки выше, чтобы настроить их здесь для меню «Ещё».",
+                "Сейчас все пункты показаны в основном меню. Снимите флажки выше, чтобы настроить их здесь для подменю «Другие действия»."
+            ),
+            uk: eh(
+                "Зараз усі кнопки показані на верхній панелі. Зніміть прапорці вище, щоб налаштувати їх тут для меню «Ще».",
+                "Зараз усі пункти показані в основному меню. Зніміть прапорці вище, щоб налаштувати їх тут для підменю «Інші дії»."
+            ),
+            pl: eh(
+                "Wszystkie przyciski są widoczne na górnym pasku. Odznacz wybrany powyżej, aby skonfigurować go w „Więcej”.",
+                "Wszystkie pozycje są widoczne w menu głównym. Odznacz wybraną powyżej, aby skonfigurować ją w „Więcej działań”."
+            ),
+            nl: eh(
+                "Alle knoppen worden momenteel bovenaan getoond. Vink hierboven knoppen uit om ze hier voor ‘Meer’ in te stellen.",
+                "Alle items worden momenteel in het hoofdmenu getoond. Vink hierboven items uit om ze hier voor ‘Meer acties’ in te stellen."
+            ),
+            tr: eh(
+                "Şu anda tüm düğmeler üst çubukta gösteriliyor. “Daha fazla” menüsünde ayarlamak için yukarıdan kapatın.",
+                "Şu anda tüm öğeler ana menüde gösteriliyor. “Diğer işlemler” menüsünde ayarlamak için yukarıdan kapatın."
+            ),
+            vi: eh(
+                "Mọi nút hiện đều hiển thị trên thanh trên. Bỏ chọn nút phía trên để tùy chỉnh hiển thị trong menu “Thêm”.",
+                "Mọi mục hiện đều hiển thị ở menu chính. Bỏ chọn mục phía trên để tùy chỉnh hiển thị trong “Thao tác khác”."
+            ),
+            id: eh(
+                "Semua tombol saat ini tampil di bilah atas. Hapus centang di atas untuk mengaturnya di menu “Lainnya”.",
+                "Semua item saat ini tampil di menu utama. Hapus centang di atas untuk mengaturnya di “Tindakan lainnya”."
+            ),
+            th: eh(
+                "ปุ่มทั้งหมดแสดงอยู่ในแถบด้านบนแล้ว ยกเลิกการเลือกปุ่มด้านบนเพื่อตั้งค่าการแสดงผลในเมนู “เพิ่มเติม”",
+                "รายการทั้งหมดแสดงอยู่ในเมนูหลักแล้ว ยกเลิกการเลือกรายการด้านบนเพื่อตั้งค่าการแสดงผลใน “การดำเนินการเพิ่มเติม”"
+            ),
+            ar: eh(
+                "تظهر جميع الأزرار حاليًا في الشريط العلوي. ألغِ تحديد أي زر أعلاه لضبط ظهوره في «المزيد».",
+                "تظهر جميع العناصر حاليًا في القائمة الرئيسية. ألغِ تحديد أي عنصر أعلاه لضبط ظهوره في «مزيد من الإجراءات»."
+            ),
+            fa: eh(
+                "همه دکمه‌ها در نوار بالا نمایش داده می‌شوند. برای تنظیم نمایش در منوی «بیشتر»، تیک گزینه بالا را بردارید.",
+                "همه گزینه‌ها در منوی اصلی نمایش داده می‌شوند. برای تنظیم نمایش در «اقدامات بیشتر»، تیک گزینه بالا را بردارید."
+            ),
+            he: eh(
+                "כל הכפתורים מוצגים כעת בסרגל העליון. בטל סימון למעלה כדי להגדיר כאן את הצגתם ב“עוד”.",
+                "כל הפריטים מוצגים כעת בתפריט הראשי. בטל סימון למעלה כדי להגדיר כאן את הצגתם ב“פעולות נוספות”."
+            ),
+            cs: eh(
+                "Všechna tlačítka jsou zobrazena v horní liště. Odznačením výše vyberete položky do nabídky „Další“.",
+                "Všechny položky jsou zobrazeny v hlavní nabídce. Odznačením výše vyberete položky do „Další akce“."
+            ),
+            sk: eh(
+                "Všetky tlačidlá sú zobrazené v hornom paneli. Odznačením vyššie vyberiete položky pre ponuku „Viac“.",
+                "Všetky položky sú zobrazené v hlavnej ponuke. Odznačením vyššie vyberiete položky pre „Ďalšie akcie“."
+            ),
+            hu: eh(
+                "Minden gomb látható a felső sávon. A „Továbbiak” menü testreszabásához kapcsolja ki valamelyiket fentebb.",
+                "Minden elem látható a főmenüben. A „További műveletek” menü testreszabásához kapcsolja ki valamelyiket fentebb."
+            ),
+            ro: eh(
+                "Toate butoanele sunt afișate în bara de sus. Debifați un buton mai sus pentru a-l configura în „Mai multe”.",
+                "Toate elementele sunt afișate în meniul principal. Debifați unul mai sus pentru a-l configura în „Mai multe acțiuni”."
+            ),
+            bg: eh(
+                "Всички бутони са показани в горната лента. Изключете бутон по-горе, за да го настроите тук за „Още“.",
+                "Всички елементи са показани в основното меню. Изключете елемент по-горе, за да го настроите тук за „Още действия“."
+            ),
+            da: eh(
+                "Alle knapper vises på den øverste bjælke. Fravælg en knap ovenfor for at konfigurere den i “Mere”.",
+                "Alle punkter vises i hovedmenuen. Fravælg et punkt ovenfor for at konfigurere det i “Flere handlinger”."
+            ),
+            "sv-SE": eh(
+                "Alla knappar visas i det övre fältet. Avmarkera en knapp ovan för att ställa in den i menyn ”Mer”.",
+                "Alla alternativ visas i huvudmenyn. Avmarkera ett alternativ ovan för att ställa in det i ”Fler åtgärder”."
+            ),
+            nb: eh(
+                "Alle knapper vises på topplinjen. Fjern avmerkingen ovenfor for å stille inn hva som vises i «Mer».",
+                "Alle valg vises i hovedmenyen. Fjern avmerkingen ovenfor for å stille inn hva som vises i «Flere handlinger»."
+            ),
+            "nn-NO": eh(
+                "Alle knappar vert viste på topplina. Fjern avmerkinga ovanfor for å stille inn kva som vert vist i «Meir».",
+                "Alle val vert viste i hovudmenyen. Fjern avmerkinga ovanfor for å stille inn kva som vert vist i «Fleire handlingar»."
+            ),
+            fi: eh(
+                "Kaikki painikkeet näkyvät yläpalkissa. Poista valinta yltä muokataksesi sen näkyvyyttä Lisää-valikossa.",
+                "Kaikki kohteet näkyvät päävalikossa. Poista valinta yltä muokataksesi sen näkyvyyttä Lisää toimintoja -valikossa."
+            ),
+            et: eh(
+                "Kõik nupud kuvatakse ülaribal. Menüü „Rohkem” sisu seadistamiseks eemalda märge ülalpool.",
+                "Kõik kirjed kuvatakse põhimenüüs. Menüü „Rohkem toiminguid” sisu seadistamiseks eemalda märge ülalpool."
+            ),
+            lt: eh(
+                "Visi mygtukai rodomi viršutinėje juostoje. Atžymėkite mygtuką aukščiau, kad sukonfigūruotumėte jį meniu „Daugiau“.",
+                "Visi punktai rodomi pagrindiniame meniu. Atžymėkite punktą aukščiau, kad sukonfigūruotumėte jį „Daugiau veiksmų“."
+            ),
+            el: eh(
+                "Όλα τα κουμπιά εμφανίζονται στην επάνω μπάρα. Αποεπιλέξτε κάποιο παραπάνω για να το ρυθμίσετε στο «Περισσότερα».",
+                "Όλα τα στοιχεία εμφανίζονται στο κύριο μενού. Αποεπιλέξτε κάποιο παραπάνω για να το ρυθμίσετε στις «Περισσότερες ενέργειες»."
+            ),
+            ca: eh(
+                "Tots els botons es mostren a la barra superior. Desmarqueu-ne algun a dalt per configurar-lo a «Més».",
+                "Tots els elements es mostren al menú principal. Desmarqueu-ne algun a dalt per configurar-lo a «Més accions»."
+            ),
+            eu: eh(
+                "Botoi guztiak goiko barran ageri dira. Desmarkatu bat goian hemen “Gehiago” menurako konfiguratzeko.",
+                "Elementu guztiak menu nagusian ageri dira. Desmarkatu bat goian hemen “Ekintza gehiago” menurako konfiguratzeko."
+            ),
+            bs: eh(
+                "Sva dugmad su trenutno prikazana na gornjoj traci. Isključite dugme iznad da ga podesite za meni “Više”.",
+                "Sve stavke su trenutno prikazane u glavnom meniju. Isključite stavku iznad da je podesite za “Više radnji”."
+            ),
+            cy: eh(
+                "Mae pob botwm i’w weld yn y bar uchaf. Dad-diciwch fotwm uchod i’w ffurfweddu ar gyfer “Rhagor”.",
+                "Mae pob eitem i’w gweld yn y prif ddewislen. Dad-diciwch eitem uchod i’w ffurfweddu ar gyfer “Rhagor o weithredoedd”."
+            ),
+            "ga-IE": eh(
+                "Tá na cnaipí go léir ar taispeáint sa bharra uachtarach. Díroghnaigh cnaipe thuas chun é a chumrú i “Tuilleadh”.",
+                "Tá na míreanna go léir sa phríomh-roghchlár. Díroghnaigh mír thuas chun í a chumrú i “Tuilleadh gníomhartha”."
+            ),
+            is: eh(
+                "Allir hnappar eru nú sýndir á efstu stikunni. Afmerktu hnapp að ofan til að stilla birtingu hans í „Meira“.",
+                "Öll atriði eru nú sýnd í aðalvalmyndinni. Afmerktu atriði að ofan til að stilla birtingu þess í „Fleiri aðgerðir“."
+            ),
+        };
+
+        const MANUAL_FOLDER_BASE_EN = {
+            menuCurrent: "Move into New Virtual Branch",
+            menuSelectedFmt: "Move {n} Selected Items into New Virtual Branch",
+            menuSelected: "Move into New Virtual Branch",
+            menuNewSubFolder: "New Sub-Virtual Branch",
+            defaultName: "New Branch",
+            notice: "Virtual branch created manually",
+        };
+        const MANUAL_FOLDER_OVERRIDES = {
+            "en-US": MANUAL_FOLDER_BASE_EN,
+            "en-GB": MANUAL_FOLDER_BASE_EN,
+            "zh-CN": {
+                menuCurrent: "移入新虚拟分支",
+                menuSelectedFmt: "将所选 {n} 项移入新虚拟分支",
+                menuSelected: "移入新虚拟分支",
+                menuNewSubFolder: "新建子虚拟分支",
+                defaultName: "新分支",
+                notice: "此页面为手动创建的虚拟分支",
+            },
+            "zh-TW": {
+                menuCurrent: "移入新虛擬分支",
+                menuSelectedFmt: "將所選 {n} 項移入新虛擬分支",
+                menuSelected: "移入新虛擬分支",
+                menuNewSubFolder: "新建子虛擬分支",
+                defaultName: "新分支",
+                notice: "此頁面為手動建立的虛擬分支",
+            },
+            ja: {
+                ...MANUAL_FOLDER_BASE_EN,
+                menuCurrent: "新規仮想ブランチへ移動",
+                menuSelectedFmt: "選択した {n} 件を新規仮想ブランチへ移動",
+                menuSelected: "新規仮想ブランチへ移動",
+                menuNewSubFolder: "サブ仮想ブランチを新規作成",
+                defaultName: "新しいブランチ",
+                notice: "手動で作成された仮想ブランチです",
+            },
+            ko: {
+                ...MANUAL_FOLDER_BASE_EN,
+                menuCurrent: "새 가상 분기로 이동",
+                menuSelectedFmt: "선택한 {n}개 항목을 새 가상 분기로 이동",
+                menuSelected: "새 가상 분기로 이동",
+                menuNewSubFolder: "하위 가상 분기 새로 만들기",
+                defaultName: "새 분기",
+                notice: "수동으로 생성된 가상 분기입니다",
+            },
+        };
+        const RESTORE_SCROLL_BASE_EN = {
+            title: "Restore tab bar scroll position on window open",
+            desc: "Remembers the vertical tab bar’s scroll position when closing a window and restores it on reopen instead of jumping to the active tab.",
+        };
+
+        for (const [localeTag, msg] of Object.entries(MESSAGES)) {
+            msg.moveTo =
+                MOVE_TO_MENU_SUBMENU[localeTag] ||
+                (localeTag.startsWith("pt")
+                    ? MOVE_TO_MENU_SUBMENU["pt-BR"]
+                    : MOVE_TO_MENU_SUBMENU["en-US"]);
+            const pack = AI_LOCALE_OVERRIDES[localeTag] || {
+                ...AI_BASE_EN,
+                ...(localeTag.startsWith("pt") ? AI_LOCALE_OVERRIDES["pt-BR"] : null),
+            };
+            msg.ai = { ...AI_BASE_EN, ...pack };
+            const clearPack = CLEAR_TREE_OVERRIDES[localeTag] || {
+                ...CLEAR_TREE_BASE_EN,
+                ...(localeTag.startsWith("pt") ? CLEAR_TREE_OVERRIDES["pt-BR"] : null),
+            };
+            msg.clearTree = { ...CLEAR_TREE_BASE_EN, ...clearPack };
+            const thPack = TAB_HISTORY_LOCALE_OVERRIDES[localeTag] || {
+                ...TAB_HISTORY_BASE_EN,
+                ...(localeTag.startsWith("pt") ? TAB_HISTORY_LOCALE_OVERRIDES["pt-BR"] : null),
+            };
+            const tabHistory = { ...TAB_HISTORY_BASE_EN, ...thPack };
+            msg.tabHistory = tabHistory;
+            const tsPack = TAB_SORT_LOCALE_OVERRIDES[localeTag] || {
+                ...TAB_SORT_BASE_EN,
+                ...(localeTag.startsWith("pt") ? TAB_SORT_LOCALE_OVERRIDES["pt-BR"] : null),
+            };
+            const viewsPack = TAB_SORT_VIEWS_OVERRIDES[localeTag] || {
+                ...TAB_SORT_VIEWS_BASE_EN,
+                ...(localeTag.startsWith("pt") ? TAB_SORT_VIEWS_OVERRIDES["pt-BR"] : null),
+            };
+            const tabSort = {
+                ...TAB_SORT_BASE_EN,
+                ...tsPack,
+                ...viewsPack,
+                viewMenuSubmenu:
+                    TAB_SORT_VIEW_MENU_SUBMENU[localeTag] ||
+                    (localeTag.startsWith("pt")
+                        ? TAB_SORT_VIEW_MENU_SUBMENU["pt-BR"]
+                        : TAB_SORT_BASE_EN.viewMenuSubmenu),
+            };
+            const hasExplicitSortConfirm = Boolean(
+                TAB_SORT_CONFIRM_OVERRIDES[localeTag] ||
+                (localeTag.startsWith("pt") && TAB_SORT_CONFIRM_OVERRIDES["pt-BR"])
+            );
+            const sortConfirmPack =
+                TAB_SORT_CONFIRM_OVERRIDES[localeTag] ||
+                (localeTag.startsWith("pt") ? TAB_SORT_CONFIRM_OVERRIDES["pt-BR"] : TAB_SORT_CONFIRM_OVERRIDES["en-US"]);
+            const navExtraPack =
+                NAVIGATOR_EXTRA_OVERRIDES[localeTag] ||
+                (localeTag.startsWith("pt") ? NAVIGATOR_EXTRA_OVERRIDES["pt-BR"] : NAVIGATOR_EXTRA_OVERRIDES["en-US"]);
+            const navSortViewLabel = hasExplicitSortConfirm
+                ? sortConfirmPack.navSortViewLabel
+                : `${tabSort.viewMenuSubmenu} / ${tabSort.menuSubmenu}`;
+            const navSortViewTip = hasExplicitSortConfirm
+                ? sortConfirmPack.navSortViewTip
+                : `${navSortViewLabel}: {mode}`;
+            const showSortViewTitle = hasExplicitSortConfirm
+                ? sortConfirmPack.navSortViewShowTitle
+                : navExtraPack.showBtnFmt.replace("{item}", navSortViewLabel);
+            const showSortViewDesc = hasExplicitSortConfirm
+                ? sortConfirmPack.navSortViewShowDesc
+                : navExtraPack.descBtnFmt.replace("{item}", navSortViewLabel);
+            const tso = (title, desc, mixed, treesFirst, standaloneFirst) => ({
+                title,
+                desc,
+                options: {
+                    mixed,
+                    "trees-first": treesFirst,
+                    "standalone-first": standaloneFirst,
+                },
+            });
+            const TREE_STANDALONE_ORDER_BASE_EN = tso(
+                "Tab trees and standalone tabs order",
+                "Controls whether tab trees and standalone tabs are interleaved or placed at the top during AI organize and tab sorting.",
+                "Mixed order (Default)",
+                "Tab trees at top",
+                "Standalone tabs at top"
+            );
+            const TREE_STANDALONE_ORDER_OVERRIDES = {
+                "en-US": TREE_STANDALONE_ORDER_BASE_EN,
+                "en-GB": tso(
+                    "Tab trees and standalone tabs order",
+                    "Controls whether tab trees and standalone tabs are interleaved or placed at the top during AI organise and tab sorting.",
+                    "Mixed order (Default)",
+                    "Tab trees at top",
+                    "Standalone tabs at top"
+                ),
+                "zh-CN": tso(
+                    "标签树与独立标签页排列位置",
+                    "控制 AI 智能整理与排列标签页时，标签树与独立标签页之间的上下位置关系。",
+                    "混合排列（默认）",
+                    "标签树在上方",
+                    "独立标签页在上方"
+                ),
+                "zh-TW": tso(
+                    "分頁樹與獨立分頁排列位置",
+                    "控制 AI 智慧整理與排列分頁時，分頁樹與獨立分頁之間的上下位置關係。",
+                    "混合排列（預設）",
+                    "分頁樹在上方",
+                    "獨立分頁在上方"
+                ),
+                ja: tso(
+                    "タブツリーと単独タブの並び位置",
+                    "AI 自動整理およびタブの並べ替え時に、タブツリーと単独タブの上下配置を制御します。",
+                    "混在して並べ替え（既定）",
+                    "タブツリーを上部に配置",
+                    "単独タブを上部に配置"
+                ),
+                ko: tso(
+                    "탭 트리와 단독 탭 배치 순서",
+                    "AI 정리 및 탭 정렬 시 탭 트리와 단독 탭의 상하 배치 방식을 제어합니다.",
+                    "혼합 정렬 (기본값)",
+                    "탭 트리를 위쪽에 배치",
+                    "단독 탭을 위쪽에 배치"
+                ),
+                de: tso(
+                    "Position von Tab-Bäumen und einzelnen Tabs",
+                    "Bestimmt bei der KI-Sortierung und beim Sortieren von Tabs die Anordnung von Tab-Bäumen und einzelnen Tabs.",
+                    "Gemischt anordnen (Standard)",
+                    "Tab-Bäume oben",
+                    "Einzelne Tabs oben"
+                ),
+                fr: tso(
+                    "Position des arbres d’onglets et onglets isolés",
+                    "Définit le placement relatif des arbres d’onglets et des onglets isolés lors de l’organisation IA et du tri des onglets.",
+                    "Ordre mixte (Par défaut)",
+                    "Arbres d’onglets en haut",
+                    "Onglets isolés en haut"
+                ),
+                "es-ES": tso(
+                    "Posición de árboles y pestañas independientes",
+                    "Controla la ubicación relativa de árboles de pestañas y pestañas sueltas al organizar con IA y ordenar pestañas.",
+                    "Orden mixto (Predeterminado)",
+                    "Árboles de pestañas arriba",
+                    "Pestañas independientes arriba"
+                ),
+                "pt-BR": tso(
+                    "Posição de árvores e abas independentes",
+                    "Controla a posição entre árvores de abas e abas avulsas na organização por IA e ao ordenar abas.",
+                    "Ordem mista (Padrão)",
+                    "Árvores de abas no topo",
+                    "Abas independentes no topo"
+                ),
+                "pt-PT": tso(
+                    "Posição de árvores e separadores independentes",
+                    "Controla a posição entre árvores de separadores e separadores isolados na organização por IA e ao ordenar separadores.",
+                    "Ordem mista (Predefinição)",
+                    "Árvores de separadores no topo",
+                    "Separadores independentes no topo"
+                ),
+                it: tso(
+                    "Posizione di alberi e schede singole",
+                    "Controlla la disposizione tra alberi di schede e schede indipendenti durante l’organizzazione IA e l’ordinamento schede.",
+                    "Ordine misto (Predefinito)",
+                    "Alberi di schede in alto",
+                    "Schede singole in alto"
+                ),
+                ru: tso(
+                    "Расположение деревьев и отдельных вкладок",
+                    "Определяет взаимное расположение деревьев вкладок и отдельных вкладок при ИИ-сортировке и сортировке вкладок.",
+                    "Смешанный порядок (по умолч.)",
+                    "Деревья вкладок сверху",
+                    "Отдельные вкладки сверху"
+                ),
+                uk: tso(
+                    "Розташування дерев і окремих вкладок",
+                    "Визначає взаємне розташування дерев вкладок і окремих вкладок під час ШІ-впорядкування та сортування вкладок.",
+                    "Змішаний порядок (типово)",
+                    "Дерева вкладок угорі",
+                    "Окремі вкладки вгорі"
+                ),
+                pl: tso(
+                    "Układ drzew kart i niezależnych kart",
+                    "Określa położenie drzew kart względem pojedynczych kart podczas porządkowania AI i sortowania kart.",
+                    "Układ mieszany (domyślnie)",
+                    "Drzewa kart na górze",
+                    "Niezależne karty na górze"
+                ),
+                nl: tso(
+                    "Positie van tabbladbomen en losse tabbladen",
+                    "Bepaalt de volgorde van tabbladbomen en losse tabbladen bij AI-ordening en tabbladen sorteren.",
+                    "Gemengde volgorde (Standaard)",
+                    "Tabbladbomen bovenaan",
+                    "Losse tabbladen bovenaan"
+                ),
+                tr: tso(
+                    "Sekme ağaçları ve bağımsız sekmelerin konumu",
+                    "YZ düzenleme ve sekme sıralama sırasında sekme ağaçları ile tekil sekmelerin üst/alt yerleşimini belirler.",
+                    "Karışık sıralama (Varsayılan)",
+                    "Sekme ağaçları üstte",
+                    "Bağımsız sekmeler üstte"
+                ),
+                vi: tso(
+                    "Vị trí giữa cây thẻ và thẻ độc lập",
+                    "Điều khiển thứ tự trên/dưới giữa cây thẻ và các thẻ lẻ khi sắp xếp bằng AI và sắp xếp thẻ.",
+                    "Sắp xếp xen kẽ (Mặc định)",
+                    "Cây thẻ ở phía trên",
+                    "Thẻ độc lập ở phía trên"
+                ),
+                id: tso(
+                    "Posisi pohon tab dan tab mandiri",
+                    "Mengatur penempatan antara pohon tab dan tab tunggal saat perapian AI maupun pengurutan tab.",
+                    "Urutan campuran (Bawaan)",
+                    "Pohon tab di atas",
+                    "Tab mandiri di atas"
+                ),
+                th: tso(
+                    "ตำแหน่งโครงสร้างแท็บและแท็บเดี่ยว",
+                    "กำหนดลำดับบน-ล่างระหว่างโครงสร้างแท็บกับแท็บเดี่ยวเมื่อจัดระเบียบด้วย AI และเมื่อเรียงแท็บ",
+                    "เรียงผสมกัน (ค่าเริ่มต้น)",
+                    "โครงสร้างแท็บไว้ด้านบน",
+                    "แท็บเดี่ยวไว้ด้านบน"
+                ),
+                ar: tso(
+                    "موضع أشجار التبويبات والتبويبات المستقلة",
+                    "يتحكم في الترتيب العلوي والسفلي بين أشجار التبويبات والتبويبات المنفردة عند التنظيم بالذكاء الاصطناعي وفرز التبويبات.",
+                    "ترتيب مختلط (افتراضي)",
+                    "أشجار التبويبات في الأعلى",
+                    "التبويبات المستقلة في الأعلى"
+                ),
+                fa: tso(
+                    "جایگاه درخت‌های برگه و برگه‌های مستقل",
+                    "چیدمان بالا و پایین بین درخت‌های برگه و برگه‌های تکی را هنگام مرتب‌سازی هوشمند و مرتب‌سازی برگه‌ها تعیین می‌کند.",
+                    "چیدمان ترکیبی (پیش‌فرض)",
+                    "درخت‌های برگه در بالا",
+                    "برگه‌های مستقل در بالا"
+                ),
+                he: tso(
+                    "מיקום עצי לשוניות ולשוניות עצמאיות",
+                    "קובע את הסדר בין עצי לשוניות ללשוניות בודדות בעת ארגון AI וסידור לשוניות.",
+                    "סידור מעורב (ברירת מחדל)",
+                    "עצי לשוניות למעלה",
+                    "לשוניות עצמאיות למעלה"
+                ),
+                cs: tso(
+                    "Pořadí stromů panelů a samostatných panelů",
+                    "Určuje umístění stromů panelů a samostatných panelů při AI uspořádání a řazení panelů.",
+                    "Smíšené pořadí (výchozí)",
+                    "Stromy panelů nahoře",
+                    "Samostatné panely nahoře"
+                ),
+                sk: tso(
+                    "Poradie stromov kariet a samostatných kariet",
+                    "Určuje umiestnenie stromov kariet a samostatných kariet pri AI usporiadaní a radení kariet.",
+                    "Zmiešané poradie (predvolené)",
+                    "Stromy kariet hore",
+                    "Samostatné karty hore"
+                ),
+                hu: tso(
+                    "Lapfák és önálló lapok elhelyezése",
+                    "Szabályozza a lapfák és az önálló lapok sorrendjét MI-rendezéskor és a lapok rendezésekor.",
+                    "Vegyes sorrend (alapértelmezett)",
+                    "Lapfák felül",
+                    "Önálló lapok felül"
+                ),
+                ro: tso(
+                    "Poziția arborilor de file și a filelor independente",
+                    "Controlează ordinea dintre arborii de file și filele individuale la organizarea IA și sortarea filelor.",
+                    "Ordine mixtă (implicit)",
+                    "Arborii de file sus",
+                    "Filele independente sus"
+                ),
+                bg: tso(
+                    "Позиция на дърветата и самостоятелните раздели",
+                    "Определя подредбата между дърветата на разделите и отделните раздели при ИИ подреждане и сортиране.",
+                    "Смесена подредба (по подразб.)",
+                    "Дърветата на разделите най-горе",
+                    "Самостоятелните раздели най-горе"
+                ),
+                da: tso(
+                    "Placering af fanetræer og enkeltstående faner",
+                    "Styrer rækkefølgen mellem fanetræer og enkelte faner ved AI-organisering og sortering af faner.",
+                    "Blandet rækkefølge (standard)",
+                    "Fanetræer øverst",
+                    "Enkeltstående faner øverst"
+                ),
+                "sv-SE": tso(
+                    "Placering av flikträd och fristående flikar",
+                    "Styr ordningen mellan flikträd och fristående flikar vid AI-sortering och sortering av flikar.",
+                    "Blandad ordning (standard)",
+                    "Flikträd överst",
+                    "Fristående flikar överst"
+                ),
+                nb: tso(
+                    "Plassering av fanetrær og frittstående faner",
+                    "Styrer rekkefølgen mellom fanetrær og enkeltfaner ved KI-organisering og sortering av faner.",
+                    "Blandet rekkefølge (standard)",
+                    "Fanetrær øverst",
+                    "Frittstående faner øverst"
+                ),
+                "nn-NO": tso(
+                    "Plassering av fanetre og frittståande faner",
+                    "Styrer rekkjefølgja mellom fanetre og einskildfaner ved KI-organisering og sortering av faner.",
+                    "Blanda rekkjefølgje (standard)",
+                    "Fanetre øvst",
+                    "Frittståande faner øvst"
+                ),
+                fi: tso(
+                    "Välilehtipuiden ja yksittäisten välilehtien sijainti",
+                    "Määrittää välilehtipuiden ja yksittäisten välilehtien järjestyksen tekoälyjärjestelyssä ja välilehtien lajittelussa.",
+                    "Sekajärjestys (oletus)",
+                    "Välilehtipuut ylimpänä",
+                    "Yksittäiset välilehdet ylimpänä"
+                ),
+                et: tso(
+                    "Kaardipuude ja üksikkaartide paigutus",
+                    "Määrab kaardipuude ja üksikkaartide järjestuse AI korrastamisel ning kaartide sortimisel.",
+                    "Segajärjestus (vaikimisi)",
+                    "Kaardipuud üleval",
+                    "Üksikkaardid üleval"
+                ),
+                lt: tso(
+                    "Kortelių medžių ir pavienių kortelių išdėstymas",
+                    "Nustato kortelių medžių ir pavienių kortelių tvarką vykdant DI tvarkymą ir kortelių rikiavimą.",
+                    "Mišri tvarka (numatyt.)",
+                    "Kortelių medžiai viršuje",
+                    "Pavienės kortelės viršuje"
+                ),
+                el: tso(
+                    "Θέση δέντρων καρτελών και μεμονωμένων καρτελών",
+                    "Ελέγχει τη διάταξη μεταξύ δέντρων καρτελών και ανεξάρτητων καρτελών κατά την οργάνωση AI και την ταξινόμηση.",
+                    "Μικτή σειρά (προεπ.)",
+                    "Δέντρα καρτελών επάνω",
+                    "Μεμονωμένες καρτέλες επάνω"
+                ),
+                ca: tso(
+                    "Posició d’arbres i pestanyes independents",
+                    "Controla l’ordre entre arbres de pestanyes i pestanyes soltes en l’organització IA i en ordenar pestanyes.",
+                    "Ordre mixt (predet.)",
+                    "Arbres de pestanyes a dalt",
+                    "Pestanyes independents a dalt"
+                ),
+                eu: tso(
+                    "Fitxen zuhaitzen eta fitxa solteen kokapena",
+                    "Fitxen zuhaitzen eta fitxa independenteen goi/behe ordena kontrolatzen du AA antolaketan eta fitxak ordenatzean.",
+                    "Ordena mistoa (lehenetsia)",
+                    "Fitxen zuhaitzak goian",
+                    "Fitxa solteak goian"
+                ),
+                bs: tso(
+                    "Položaj stabala kartica i samostalnih kartica",
+                    "Određuje raspored stabala kartica i pojedinačnih kartica pri AI organizaciji i sortiranju kartica.",
+                    "Mješoviti redoslijed (podraz.)",
+                    "Stabla kartica na vrhu",
+                    "Samostalne kartice na vrhu"
+                ),
+                cy: tso(
+                    "Trefn coed tabiau a thabiau unigol",
+                    "Yn rheoli safle coed tabiau a thabiau annibynnol wrth drefnu gydag AI a didoli tabiau.",
+                    "Trefn gymysg (diofyn)",
+                    "Coed tabiau ar y brig",
+                    "Tabiau unigol ar y brig"
+                ),
+                "ga-IE": tso(
+                    "Ord crann cluaisíní agus cluaisíní aonair",
+                    "Rialaíonn sé suíomh crann cluaisíní agus cluaisíní neamhspleácha le linn eagraithe AI agus sórtála cluaisíní.",
+                    "Ord measctha (réamhshocrú)",
+                    "Crainn chluaisíní ar barr",
+                    "Cluaisíní aonair ar barr"
+                ),
+                is: tso(
+                    "Röðun flipatrjáa og stakra flipa",
+                    "Stýrir afstöðu flipatrjáa og stakra flipa við AI-röðun og röðun flipa.",
+                    "Blönduð röð (sjálfgefið)",
+                    "Flipatré efst",
+                    "Stakir flipar efst"
+                ),
+            };
+            const treeStandaloneOrderPack =
+                TREE_STANDALONE_ORDER_OVERRIDES[localeTag] || TREE_STANDALONE_ORDER_BASE_EN;
+            msg.tabSort = {
+                ...tabSort,
+                treeStandaloneOrderTitle: treeStandaloneOrderPack.title,
+                treeStandaloneOptions: treeStandaloneOrderPack.options,
+                showSortViewTitle,
+                showSortViewDesc,
+                navSortViewLabel,
+                navSortViewTip,
+                barSortBtn: sortConfirmPack.barSortBtn,
+                barSortTooltip: sortConfirmPack.barSortTooltip,
+                confirmTitle: sortConfirmPack.confirmTitle,
+                confirmModeFmt: sortConfirmPack.confirmModeFmt,
+                confirmPreserveTitle: sortConfirmPack.confirmPreserveTitle,
+                confirmPreserveDesc: sortConfirmPack.confirmPreserveDesc,
+                confirmFlattenTitle: sortConfirmPack.confirmFlattenTitle,
+                confirmFlattenDesc: sortConfirmPack.confirmFlattenDesc,
+                confirmCancel: sortConfirmPack.confirmCancel,
+            };
+            msg.moreActions = navExtraPack.moreActions;
+            msg.navigator = {
+                ...(msg.navigator || {}),
+                more:
+                    NAVIGATOR_MORE_LABELS[localeTag] ||
+                    (localeTag.startsWith("pt") ? NAVIGATOR_MORE_LABELS["pt-BR"] : NAVIGATOR_MORE_LABELS["en-US"]),
+                clickToLock: sortConfirmPack.clickToLock,
+                clickToUnlock: sortConfirmPack.clickToUnlock,
+                enableDescRight:
+                    NAV_ENABLE_DESC_RIGHT_OVERRIDES[localeTag] ||
+                    (localeTag.startsWith("pt")
+                        ? NAV_ENABLE_DESC_RIGHT_OVERRIDES["pt-BR"]
+                        : NAV_ENABLE_DESC_RIGHT_OVERRIDES["en-US"]),
+                showMoreTitle: navExtraPack.showMoreTitle,
+                showTabBackTitle: tabHistory.navBackTitle,
+                showTabForwardTitle: tabHistory.navForwardTitle,
+                showSortViewTitle,
+                showClearWorkspaceTitle: navExtraPack.showBtnFmt.replace("{item}", msg.clearTree.menuWorkspace),
+            };
+            const shortcutPack = SHORTCUTS_LOCALE_OVERRIDES[localeTag] || {
+                ...SHORTCUTS_BASE_EN,
+                ...(localeTag.startsWith("pt") ? SHORTCUTS_LOCALE_OVERRIDES["pt-BR"] : null),
+            };
+            msg.shortcuts = {
+                ...SHORTCUTS_BASE_EN,
+                ...shortcutPack,
+                tabBackTitle: tabHistory.shortcutBackTitle,
+                tabBackDesc: tabHistory.shortcutBackDesc,
+                tabForwardTitle: tabHistory.shortcutForwardTitle,
+                tabForwardDesc: tabHistory.shortcutForwardDesc,
+            };
+            const ctxPack =
+                CONTEXT_MENU_SETTINGS_OVERRIDES[localeTag] ||
+                (localeTag.startsWith("pt")
+                    ? CONTEXT_MENU_SETTINGS_OVERRIDES["pt-BR"]
+                    : CONTEXT_MENU_SETTINGS_OVERRIDES["en-US"]);
+            const moreContentPack =
+                MORE_CONTENT_OVERRIDES[localeTag] ||
+                (localeTag.startsWith("pt")
+                    ? MORE_CONTENT_OVERRIDES["pt-BR"]
+                    : MORE_CONTENT_OVERRIDES["en-US"]);
+            msg.manualFolder = MANUAL_FOLDER_OVERRIDES[localeTag] || MANUAL_FOLDER_BASE_EN;
+            const RESTORE_SCROLL_OVERRIDES = {
+                "zh-CN": {
+                    title: "打开窗口时恢复标签栏滚动位置",
+                    desc: "记住关闭窗口前垂直标签栏的滚动浏览位置，下次打开窗口时自动恢复，避免跳回顶部或激活标签处。",
+                },
+                "zh-TW": {
+                    title: "開啟視窗時恢復分頁列捲動位置",
+                    desc: "記住關閉視窗前垂直分頁列的捲動瀏覽位置，下次開啟視窗時自動恢復，避免跳回頂部或目前分頁處。",
+                },
+                ja: {
+                    title: "ウィンドウ起動時にタブバーのスクロール位置を復元",
+                    desc: "ウィンドウを閉じる前の垂直タブバーのスクロール位置を記憶し、次回起動時にそのまま復元します。",
+                },
+                ko: {
+                    title: "창을 열 때 탭 표시줄 스크롤 위치 복원",
+                    desc: "창을 닫기 전 세로 탭 표시줄의 스크롤 위치를 기억하여 다시 열 때 그대로 복원합니다.",
+                },
+                de: {
+                    title: "Scrollposition der Tableiste beim Öffnen wiederherstellen",
+                    desc: "Merkt sich beim Schließen die Scrollposition der vertikalen Tableiste und stellt sie beim erneuten Öffnen wieder her.",
+                },
+                fr: {
+                    title: "Restaurer la position de défilement à l’ouverture",
+                    desc: "Mémorise la position de défilement de la barre d’onglets verticale à la fermeture de la fenêtre et la restaure à la réouverture.",
+                },
+                "es-ES": {
+                    title: "Restaurar posición de desplazamiento al abrir ventana",
+                    desc: "Recuerda la posición de desplazamiento de la barra vertical de pestañas al cerrar la ventana y la restaura al volver a abrirla.",
+                },
+                "pt-BR": {
+                    title: "Restaurar posição de rolagem ao abrir a janela",
+                    desc: "Lembra a posição de rolagem da barra vertical de abas ao fechar a janela e a restaura ao reabrir.",
+                },
+                "pt-PT": {
+                    title: "Restaurar posição de deslocamento ao abrir a janela",
+                    desc: "Memoriza a posição de deslocamento da barra vertical de separadores ao fechar a janela e restaura-a ao reabrir.",
+                },
+                it: {
+                    title: "Ripristina la posizione di scorrimento all’apertura",
+                    desc: "Ricorda la posizione di scorrimento della barra verticale delle schede alla chiusura della finestra e la ripristina alla riapertura.",
+                },
+                ru: {
+                    title: "Восстанавливать позицию прокрутки панели вкладок",
+                    desc: "Запоминает положение прокрутки вертикальной панели вкладок перед закрытием окна и восстанавливает его при открытии.",
+                },
+                uk: {
+                    title: "Відновлювати позицію прокручування панелі вкладок",
+                    desc: "Запам’ятовує положення прокручування вертикальної панелі вкладок перед закриттям вікна та відновлює його під час відкриття.",
+                },
+            };
+            const restoreScrollPack = RESTORE_SCROLL_OVERRIDES[localeTag] || RESTORE_SCROLL_BASE_EN;
+            msg.restoreScrollPositionTitle = restoreScrollPack.title;
+            const ctxItemsMeta = [
+                ["menuShowMoveTo", msg.moveTo],
+                ["menuShowToggle", `${msg.collapseTree} / ${msg.expandTree}`],
+                ["menuShowCloseTree", msg.closeTree],
+                ["menuShowCloseChildren", msg.closeChildren],
+                ["menuShowNewVirtualFolder", msg.manualFolder.menuSelected],
+                ["menuShowNewSubVirtualFolder", msg.manualFolder.menuNewSubFolder],
+                ["menuShowNest", msg.nest],
+                ["menuShowMoveOut", msg.moveOut],
+                ["menuShowDetach", msg.detach],
+                ["menuShowCollapseAll", msg.collapseAll],
+                ["menuShowExpandAll", msg.expandAll],
+                ["menuShowAiRenameTree", msg.ai.menuRenameTree],
+                ["menuShowAiReorganizeTree", msg.ai.menuReorganizeTree],
+                ["menuShowAiSelected", msg.ai.menuSelected],
+                ["menuShowAiWorkspace", msg.ai.menuWorkspace],
+                ["menuShowSortView", msg.tabSort.viewMenuSubmenu],
+                ["menuShowSortWorkspace", msg.tabSort.menuSubmenu],
+                ["menuShowClearSelected", msg.clearTree.menuSelected],
+                ["menuShowClearWorkspace", msg.clearTree.menuWorkspace],
+                ["menuShowMore", msg.moreActions],
+            ];
+            const ctxTitles = {};
+            const ctxDescs = {};
+            const ctxMoreTitles = {};
+            const ctxMoreDescs = {};
+            for (const [prefKey, itemLabel] of ctxItemsMeta) {
+                ctxTitles[prefKey] = ctxPack.showFmt.replace("{item}", itemLabel);
+                ctxDescs[prefKey] = ctxPack.descFmt.replace("{item}", itemLabel);
+                if (prefKey !== "menuShowMore") {
+                    const moreKey = prefKey.replace(/^menuShow/, "menuMoreShow");
+                    ctxMoreTitles[moreKey] = ctxTitles[prefKey];
+                    ctxMoreDescs[moreKey] = moreContentPack.ctxMoreDescFmt.replace("{item}", itemLabel);
+                }
+            }
+            const emptyHintPack =
+                MORE_EMPTY_HINTS[localeTag] ||
+                (localeTag.startsWith("pt") ? MORE_EMPTY_HINTS["pt-BR"] : MORE_EMPTY_HINTS["en-US"]);
+            msg.contextMenuSettings = {
+                heading: ctxPack.heading,
+                titles: ctxTitles,
+            };
+            msg.contextMenuMoreSettings = {
+                heading: moreContentPack.ctxMoreHeading,
+                desc: moreContentPack.ctxMoreDesc,
+                disabledHint: moreContentPack.ctxMoreDisabled,
+                emptyHint: emptyHintPack.ctx,
+                titles: ctxMoreTitles,
+                descs: ctxMoreDescs,
+            };
+            const navMoreMeta = [
+                ["navigatorMoreShowTabBack", msg.navigator.showTabBackTitle, tabHistory.backLabel],
+                ["navigatorMoreShowTabForward", msg.navigator.showTabForwardTitle, tabHistory.forwardLabel],
+                ["navigatorMoreShowAi", msg.navigator.showAiTitle, msg.ai.menuWorkspace],
+                ["navigatorMoreShowSortView", msg.navigator.showSortViewTitle, msg.tabSort.navSortViewLabel],
+                ["navigatorMoreShowCollapse", msg.navigator.showCollapseTitle, msg.collapseAll],
+                ["navigatorMoreShowExpand", msg.navigator.showExpandTitle, msg.expandAll],
+                ["navigatorMoreShowClearWorkspace", msg.navigator.showClearWorkspaceTitle, msg.clearTree.menuWorkspace],
+                ["navigatorMoreShowLock", msg.navigator.showLockTitle, msg.navigator.lock],
+            ];
+            const navMoreTitles = {};
+            const navMoreDescs = {};
+            for (const [prefKey, btnTitle, btnName] of navMoreMeta) {
+                navMoreTitles[prefKey] = btnTitle;
+                navMoreDescs[prefKey] = moreContentPack.navMoreDescFmt.replace("{item}", btnName);
+            }
+            msg.navigatorMoreSettings = {
+                heading: moreContentPack.navMoreHeading,
+                desc: moreContentPack.navMoreDesc,
+                disabledHint: moreContentPack.navMoreDisabled,
+                emptyHint: emptyHintPack.nav,
+                titles: navMoreTitles,
+                descs: navMoreDescs,
+            };
+            msg.settingDescriptions = {
+                ...(msg.settingDescriptions || {}),
+                restoreScrollPosition: restoreScrollPack.desc,
+                navigatorShowMore: navExtraPack.showMoreDesc,
+                toolbarShowTabBack: tabHistory.toolbarBackDesc,
+                toolbarShowTabForward: tabHistory.toolbarForwardDesc,
+                treeStandaloneOrder: treeStandaloneOrderPack.desc,
+                viewCountWindow: tabSort.viewCountWindowDesc,
+                autoSortByViewCount: tabSort.autoSortByViewCountDesc,
+                navigatorShowTabBack: tabHistory.navBackDesc,
+                navigatorShowTabForward: tabHistory.navForwardDesc,
+                navigatorShowSortView: showSortViewDesc,
+                navigatorShowClearWorkspace: navExtraPack.descBtnFmt.replace("{item}", msg.clearTree.menuWorkspace),
+                ...ctxDescs,
+                shortcutNest: msg.shortcuts.nestDesc,
+                shortcutMoveOut: msg.shortcuts.moveOutDesc,
+                shortcutParent: msg.shortcuts.parentDesc,
+                shortcutToggle: msg.shortcuts.toggleDesc,
+                shortcutTabBack: msg.shortcuts.tabBackDesc,
+                shortcutTabForward: msg.shortcuts.tabForwardDesc,
+                shortcutNavigator: msg.shortcuts.navigatorDesc,
+                aiProvider: msg.ai.providerDesc,
+                aiApiKey: msg.ai.apiKeyDesc,
+                aiBaseUrl: msg.ai.baseUrlDesc,
+                aiModel: msg.ai.modelDesc,
+                aiPrompt: msg.ai.promptDesc,
+                autoRenameTreeOnChange: msg.ai.autoRenameDesc,
+            };
+        }
+
         // 支持全部 Zen Browser 官方语言 + 常见地区子标签别名回退映射
 
-        const SETTINGS_STYLE_ID = "tabs-tree-settings-style";
-        const SETTINGS_CSS = `
-.sineItem[mod-id="tabs-tree"] > .sineItemPreferenceDialog {
-  --tt-settings-heading-background: light-dark(#eaeaf0, #2b2a33);
-  box-sizing: border-box;
-  width: min(52rem, calc(100% - 2rem)) !important;
-  min-width: 0;
-  scroll-padding-block-start: 66px;
-
-  .sineItemPreferenceDialogContent {
-    inline-size: 100%;
-    min-inline-size: 0;
-    max-inline-size: none;
-  }
-
-  .sineItemPreferenceDialogTopBar {
-    position: sticky;
-    inset-block-start: -20px;
-    z-index: 2;
-    gap: 1rem;
-    margin-block: -20px 0;
-    padding-block-start: 20px;
-    background: light-dark(#f9f9fb, #1c1b22);
-
-    > button {
-      flex: 0 0 auto;
-      justify-content: center;
-    }
-  }
-
-  .sineItemPreferenceDialogContent > :is(#tabs-tree-settings-groups, #tabs-tree-settings-controls, #tabs-tree-settings-appearance) {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    gap: 10px;
-    box-sizing: border-box;
-    margin-block: 14px 5px;
-    padding: 0;
-
-    > hr {
-      display: none;
-    }
-
-    &::after {
-      content: "";
-      flex: 1;
-      block-size: 1px;
-      background: color-mix(in srgb, currentColor 20%, transparent);
-    }
-
-    > .separator-label {
-      position: static;
-      margin: 0;
-      padding: 4px 12px;
-      border-radius: 999px;
-      background: var(--tt-settings-heading-background);
-      transform: none;
-      color: var(--in-content-text-color, currentColor);
-      font-size: .88em;
-      font-weight: 600;
-    }
-  }
-
-  .sineItemPreferenceDialogContent > hbox[id^="sine-tabs-tree-"] {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 8px;
-    box-sizing: border-box;
-    min-block-size: 36px;
-    margin: 0;
-    padding: 5px 8px;
-    border-radius: 8px;
-
-    > .sineItemPreferenceLabel {
-      display: block;
-      grid-column: 1;
-      grid-row: 1;
-      min-inline-size: 0;
-      margin: 0;
-      white-space: normal;
-      overflow-wrap: anywhere;
-      line-height: 1.35;
-    }
-
-    > :is(checkbox, menulist) {
-      grid-column: 2;
-      grid-row: 1;
-      margin: 0;
-    }
-
-    &.sineItemPreferenceCheckbox {
-      grid-template-columns: auto minmax(0, 1fr);
-
-      > checkbox {
-        grid-column: 1;
-      }
-
-      > .sineItemPreferenceLabel {
-        grid-column: 2;
-      }
-
-      &:is(#sine-tabs-tree-tintGuideLines, #sine-tabs-tree-tintCollapsedCount) > checkbox {
-        margin-inline-start: 30px;
-      }
-    }
-
-    &:is(#sine-tabs-tree-parentMarkerScope) {
-      padding-inline-start: 64px;
-    }
-  }
-
-  .tt-setting-title {
-    font-weight: 600;
-  }
-
-  .tt-setting-details {
-    margin-inline-start: .35em;
-    color: var(--in-content-deemphasized-text, light-dark(#4e4c57, #b9b6c2));
-    font-size: .88em;
-  }
-
-  #sine-tabs-tree-showParentMarker:not([checked]) + #sine-tabs-tree-parentMarkerScope {
-    display: none;
-  }
-}
-`;
 
         const ALIASES = {
             zh: "zh-CN",
@@ -3738,12 +9082,30 @@
             return out;
         }
 
+        function readPreferredLanguagePref() {
+            try {
+                const raw = Services?.prefs?.getStringPref?.("sine.tabs-tree.language", "auto");
+                const trimmed = typeof raw === "string" ? raw.trim() : "";
+                if (!trimmed || trimmed.toLowerCase() === "auto") {
+                    return "";
+                }
+                return trimmed;
+            } catch (_) {
+                return "";
+            }
+        }
+
+        function readLocaleCandidates() {
+            const preferred = readPreferredLanguagePref();
+            return preferred ? [preferred, ...readBrowserLocales()] : readBrowserLocales();
+        }
+
         const KNOWN_PREFIXES = [...new Set(Object.values(MESSAGES).map((m) => m.fromPrefix).filter(Boolean))];
         const KNOWN_DEFAULT_GROUP_TITLES = new Set(
-            Object.values(MESSAGES).map((m) => m.virtualGroup)
+            Object.values(MESSAGES).map((m) => m.virtualGroup).filter(Boolean)
         );
 
-        let currentLocale = resolveLocaleTag(readBrowserLocales());
+        let currentLocale = resolveLocaleTag(readLocaleCandidates());
         let currentStrings = MESSAGES[currentLocale] || MESSAGES["zh-CN"];
 
         const i18n = {
@@ -3760,7 +9122,7 @@
                 return currentStrings;
             },
             refresh() {
-                const next = resolveLocaleTag(readBrowserLocales());
+                const next = resolveLocaleTag(readLocaleCandidates());
                 const changed = next !== currentLocale;
                 currentLocale = next;
                 currentStrings = MESSAGES[next] || MESSAGES["zh-CN"];
@@ -3769,6 +9131,12 @@
             formatVirtualTitle(sourceTitle) {
                 const clean = (sourceTitle || "").trim();
                 return clean ? `${currentStrings.fromPrefix}${clean}` : currentStrings.virtualGroup;
+            },
+            formatAiCardTitle(groupName) {
+                return (groupName || "").trim() || currentStrings.virtualGroup;
+            },
+            formatManualCardTitle(groupName) {
+                return (groupName || "").trim() || currentStrings.manualFolder?.defaultName || currentStrings.virtualGroup;
             },
             stripKnownPrefix(label) {
                 const text = String(label || "");
@@ -3786,14 +9154,14 @@
                 const tpl = isDefault ? currentStrings.levelDefaultFmt : currentStrings.levelFmt;
                 return tpl.replace("{n}", String(n));
             },
-            /** 将 about:preferences#sineMods 中 tabs-tree 的卡片和配置弹窗文本本地化到当前浏览器语言。 */
+            /** 将 about:preferences#sineMods 中 tabs-tree 模组卡片标题与简介本地化到当前界面语言。 */
             applyToSettingsDoc(doc) {
                 if (!doc) {
                     return;
                 }
                 i18n.refresh();
                 const s = currentStrings;
-                const item = doc.querySelector('.sineItem[mod-id="tabs-tree"]');
+                const item = doc.querySelector?.('.sineItem[mod-id="tabs-tree"]');
                 if (!item) {
                     return;
                 }
@@ -3802,120 +9170,15 @@
                         el.textContent = text;
                     }
                 };
-                const setAttrIfChanged = (el, name, val) => {
-                    if (el && el.getAttribute(name) !== val) {
-                        el.setAttribute(name, val);
-                    }
-                };
-                const makeHtml = (tag) =>
-                    typeof doc.createElementNS === "function"
-                        ? doc.createElementNS("http://www.w3.org/1999/xhtml", tag)
-                        : doc.createElement(tag);
-                const setFormattedLabel = (row, title, details) => {
-                    const labelEl = row?.querySelector?.(".sineItemPreferenceLabel");
-                    if (!labelEl) {
-                        return;
-                    }
-                    let titleEl = labelEl.querySelector(".tt-setting-title");
-                    if (!titleEl) {
-                        titleEl = makeHtml("span");
-                        titleEl.className = "tt-setting-title";
-                        titleEl.id = `${row.id}-title`;
-                        labelEl.replaceChildren(titleEl);
-                    }
-                    setText(titleEl, title);
-                    const control = row.querySelector("checkbox, menulist");
-                    setAttrIfChanged(control, "aria-labelledby", titleEl.id);
-                    if (details) {
-                        let detailsEl = labelEl.querySelector(".tt-setting-details");
-                        if (!detailsEl) {
-                            detailsEl = makeHtml("span");
-                            detailsEl.className = "tt-setting-details";
-                            detailsEl.id = `${row.id}-details`;
-                            labelEl.append(" ", detailsEl);
-                        }
-                        setText(detailsEl, details);
-                        setAttrIfChanged(control, "aria-describedby", detailsEl.id);
-                    }
-                };
-                const setDropdownLabels = (row, labels) => {
-                    if (!row) {
-                        return;
-                    }
-                    for (const option of row.querySelectorAll("menuitem")) {
-                        const value = option.getAttribute("value");
-                        if (Object.hasOwn(labels, value)) {
-                            setAttrIfChanged(option, "label", labels[value]);
-                        }
-                    }
-                    const menulist = row.querySelector("menulist");
-                    const value = menulist?.getAttribute("value");
-                    if (Object.hasOwn(labels, value)) {
-                        setAttrIfChanged(menulist, "label", labels[value]);
-                    }
-                };
-
-                const versionSuffix = (item.querySelector(".sineItemTitle")?.textContent || "").match(
+                const versionSuffix = (item.querySelector?.(".sineItemTitle")?.textContent || "").match(
                     /\s+\(v[^)]+\)$/
                 )?.[0] || "";
-                for (const titleEl of item.querySelectorAll(".sineItemTitle")) {
+                for (const titleEl of item.querySelectorAll?.(".sineItemTitle") || []) {
                     setText(titleEl, `${s.modName}${versionSuffix}`);
                 }
-                setText(item.querySelector(".sineItemDescription"), s.modDesc);
-
-                const content = item.querySelector(".sineItemPreferenceDialogContent");
-                if (!content) {
-                    return;
-                }
-
-                let style = doc.getElementById(SETTINGS_STYLE_ID);
-                if (!style) {
-                    style = makeHtml("style");
-                    style.id = SETTINGS_STYLE_ID;
-                    style.textContent = SETTINGS_CSS;
-                    (doc.head || doc.documentElement).append(style);
-                } else if (style.textContent !== SETTINGS_CSS) {
-                    style.textContent = SETTINGS_CSS;
-                }
-
-                const close = item.querySelector(".sineItemPreferenceDialogTopBar > button");
-                close?.removeAttribute("data-l10n-id");
-                setText(close, s.settingsClose);
-
-                const separator = content.querySelectorAll(".separator-label");
-                setText(content.querySelector("#tabs-tree-settings-groups .separator-label") ?? separator[0], `🌳 ${s.sepTree}`);
-                setText(content.querySelector("#tabs-tree-settings-controls .separator-label") ?? separator[1], `🖱️ ${s.sepUi}`);
-                setText(content.querySelector("#tabs-tree-settings-appearance .separator-label"), `🎨 ${s.appearance.heading}`);
-
-                const settingTitles = {
-                    maxDepth: s.maxDepthTitle,
-                    virtualGroup: s.virtualGroupTitle,
-                    virtualDestroyOnEmpty: s.destroyEmptyTitle,
-                    dblclickToggle: s.dblclickTitle,
-                    statusDot: s.statusDotTitle,
-                    navigatorEnabled: s.navigator.enableTitle,
-                    ...s.appearance,
-                };
-                for (const [preference, details] of Object.entries(s.settingDescriptions)) {
-                    const row = content.querySelector(`#sine-tabs-tree-${preference}`);
-                    setFormattedLabel(row, settingTitles[preference], details);
-                }
-
-                setDropdownLabels(content.querySelector("#sine-tabs-tree-maxDepth"), {
-                    "0": s.optUnlimited,
-                    "2": i18n.formatLevel(2, false),
-                    "4": i18n.formatLevel(4, true),
-                    "6": i18n.formatLevel(6, false),
-                    "8": i18n.formatLevel(8, false),
-                });
-
-                setDropdownLabels(
-                    content.querySelector("#sine-tabs-tree-parentMarkerScope"),
-                    s.appearance.parentMarkerOptions
-                );
-                setDropdownLabels(content.querySelector("#sine-tabs-tree-treeColor"), s.appearance);
+                setText(item.querySelector?.(".sineItemDescription"), s.modDesc);
             },
-            /** 监听设置页 DOM 挂载与异步更新，自动将 tabs-tree 卡片和配置弹窗本地化到当前语言。 */
+            /** 监听 about:preferences#sineMods DOM 挂载，自动将 tabs-tree 卡片文本同步到当前语言。 */
             watchSettingsDoc(doc, ObserverCtor = globalThis.MutationObserver) {
                 if (!doc) {
                     return () => {};
@@ -3932,7 +9195,6 @@
                     applying = true;
                     try {
                         i18n.applyToSettingsDoc(doc);
-                        // 清空由本次本地化 DOM 写入产生的变更记录，防止自身改动异步再次触发 MutationObserver
                         mo?.takeRecords?.();
                     } finally {
                         applying = false;
@@ -3980,10 +9242,11 @@
                     mo?.disconnect?.();
                     mo = null;
                     observedRoot = null;
-                    doc.getElementById(SETTINGS_STYLE_ID)?.remove();
                 };
             },
         };
+
+        i18n.shortcuts = SHORTCUT_UTILS;
 
         return i18n;
     };

@@ -14,16 +14,88 @@
   --zen-primary-color: #bd9866;
   --tt-indent-step: 28px;
   --text-color-deemphasized: #aaa;
-  font: 14px "Segoe UI", "Microsoft YaHei UI", sans-serif;
-  background: #1f1d23;
+  --window-radius: 13px;
+  --veil-opacity: 0;
+  --studio-accent: rgba(250, 173, 20, 0.16);
+  --studio-x: 50%;
+  --studio-y: 46%;
+  font: 14px -apple-system, "SF Pro Display", "PingFang SC", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+  background: #050507;
   color: #e2e2e2;
+  -webkit-font-smoothing: antialiased;
 }
 * { box-sizing: border-box; }
-body { margin: 0; overflow: hidden; }
+body {
+  margin: 0;
+  width: 1280px;
+  height: 720px;
+  overflow: hidden;
+  background: #050507;
+  position: relative;
+}
 button { color: inherit; font: inherit; }
 [hidden] { display: none !important; }
+
+/* Apple WWDC Obsidian Studio Backdrop */
+#studio-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(85% 75% at 50% 108%, rgba(28, 29, 38, 0.55), transparent 72%),
+    linear-gradient(180deg, #09090d 0%, #050507 100%);
+}
+#studio-glow {
+  position: absolute;
+  inset: -15%;
+  background: radial-gradient(
+    46% 46% at var(--studio-x) var(--studio-y),
+    var(--studio-accent),
+    transparent 74%
+  );
+  transition: background 500ms ease;
+}
+
+/* Virtual Cinema Camera Rig & Sculpted Desktop Window */
+#camera-rig {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 1280px;
+  height: 720px;
+  z-index: 2;
+  transform-origin: 0 0;
+}
+#window-shadow {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--window-radius);
+  box-shadow:
+    0 48px 130px rgba(0, 0, 0, 0.88),
+    0 18px 46px rgba(0, 0, 0, 0.62);
+  pointer-events: none;
+}
+#window-shell {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--window-radius);
+  overflow: hidden;
+  contain: paint;
+  background: #1f1d23;
+}
+#window-rim {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--window-radius);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 0 0 1px rgba(255, 255, 255, 0.09);
+  pointer-events: none;
+}
+
 #zen-browser-background,
-#zen-toolbar-background { position: fixed; inset: 0; pointer-events: none; }
+#zen-toolbar-background { position: absolute; inset: 0; pointer-events: none; }
 #zen-browser-background { background: #232323; }
 #zen-toolbar-background::after {
   content: "";
@@ -34,7 +106,7 @@ button { color: inherit; font: inherit; }
   opacity: calc(var(--workspace-grain, 0) * .7);
 }
 #zen-main-app-wrapper {
-  position: fixed;
+  position: absolute;
   inset: 0;
   display: grid;
   grid-template-columns: var(--sidebar) minmax(0, 1fr);
@@ -67,18 +139,31 @@ button { color: inherit; font: inherit; }
 .tabbrowser-tab { position: relative; display: flex; }
 .tab-stack { flex: 1; display: grid; min-width: 0; }
 .tab-background, .tab-content { grid-area: 1 / 1; }
-.tab-background { min-height: calc(var(--tab-min-height) - 1px); margin: 2px; border-radius: var(--tab-border-radius); corner-shape: squircle; }
+.tab-background {
+  min-height: calc(var(--tab-min-height) - 1px);
+  margin: 2px;
+  border-radius: var(--tab-border-radius);
+  corner-shape: squircle;
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
 .tabbrowser-tab[selected] .tab-background { background: #ffffff2b; }
 .tabbrowser-tab:hover .tab-background, .tabbrowser-tab[data-hover] .tab-background { background: #ffffff12; }
-.tab-content { display: flex; align-items: center; padding: 0 var(--tab-padding-inline); font: inherit; min-width:0; }
+.tabbrowser-tab[data-demo-dragging] { opacity: 0.42; }
+.tabbrowser-tab[data-demo-invalid-drop] .tab-background {
+  background: rgba(248, 113, 113, 0.22) !important;
+  box-shadow:
+    inset 0 0 0 1.5px rgba(248, 113, 113, 0.92),
+    0 0 14px rgba(248, 113, 113, 0.22) !important;
+}
+.tab-content { display: flex; align-items: center; padding: 0 var(--tab-padding-inline); font: inherit; min-width: 0; }
 .tab-icon-stack { display: grid; place-items: start; position: relative; flex: none; }
 .tab-icon-stack > * { grid-area: 1 / 1; }
 .tab-icon-image { width: 16px; height: 16px; margin-inline: 3.333px 9px; border-radius: 4px; }
 .tab-label-container { flex: 1; min-width: 0; overflow: hidden; }
 .tab-label { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.tab-close-button { color: inherit; background: transparent; border: 0; border-radius: 7px; width: var(--size-item-medium); height: var(--size-item-medium); padding:4px; flex: none; position:relative; }
+.tab-close-button { color: inherit; background: transparent; border: 0; border-radius: 7px; width: var(--size-item-medium); height: var(--size-item-medium); padding: 4px; flex: none; position: relative; }
 .tab-close-button:hover { background: #ffffff18; }
-.tab-close-button::before,.tab-close-button::after { content:""; position:absolute; top:50%;left:50%; width:8px;height:1.5px; border-radius:1px; background:currentColor; translate:-50% -50%; rotate:45deg; }
+.tab-close-button::before, .tab-close-button::after { content: ""; position: absolute; top: 50%; left: 50%; width: 8px; height: 1.5px; border-radius: 1px; background: currentColor; translate: -50% -50%; rotate: 45deg; }
 .tab-close-button::after { rotate: -45deg; }
 .tab-content > .tab-close-button { visibility: collapse; }
 .tabbrowser-tab:hover .tab-content > .tab-close-button { visibility: visible; }
@@ -87,6 +172,62 @@ button { color: inherit; font: inherit; }
   background: currentColor;
   mask: url("chrome://browser/skin/zen-icons/arrow-down.svg") center / contain no-repeat;
 }
+
+/*
+ * Subpixel-proof Tree Guide Line & Branch Indicator Bar Overrides under Camera Scaling:
+ * 1) Overlap adjacent vertical .tt-line segments by 0.75px so fractional camera zoom (1.2x-1.5x)
+ *    never produces 1px horizontal seams between tab rows.
+ * 2) Extend navigator last-child vertical stem 2.5px into the elbow mask's straight top segment
+ *    so fractional zoom never leaves a 1px notch above the rounded elbow.
+ * 3) Anchor parent branch indicator bars (::after) deterministically to the favicon center & background
+ *    bottom so Gecko CSS anchor-positioning invalidation inside transformed containers never drops a bar.
+ */
+.tt-line[kind="full"] {
+  inset-block: -0.75px !important;
+}
+.tt-line[kind="elbow"] {
+  top: -0.75px !important;
+  height: calc(50% + 1.75px) !important;
+}
+.tt-line[kind="stub"] {
+  bottom: -0.75px !important;
+}
+#tt-parent-navigator .tt-nav-scroll ul ul > li:not(:last-child)::before {
+  inset-block: -1px -1.5px !important;
+}
+#tt-parent-navigator .tt-nav-scroll ul ul > li:last-child > .tt-nav-tab::before {
+  inset-block-start: calc(-1 * var(--tt-nav-row-gap) - 0.75px) !important;
+  inset-block-end: calc(100% - var(--tt-nav-elbow-start) - 2.5px) !important;
+}
+:root:not([tt-hide-parent-marker]) #tabbrowser-tabs .tabbrowser-tab[tt-twisty]:not([tt-depth])::after {
+  content: "" !important;
+  position: absolute !important;
+  position-anchor: auto !important;
+  left: 19.333px !important;
+  inset-block-end: 2px !important;
+  translate: -50% 0 !important;
+  inline-size: 12px !important;
+  block-size: 3px !important;
+  border-radius: 999px !important;
+  background-color: var(--tt-fixed-tree-color, var(--tt-tree-color, #eab308)) !important;
+  pointer-events: none !important;
+  z-index: 3 !important;
+}
+:root:not([tt-hide-parent-marker])[tt-show-nested-parent-markers] #tabbrowser-tabs .tabbrowser-tab[tt-twisty][tt-depth]::after {
+  content: "" !important;
+  position: absolute !important;
+  position-anchor: auto !important;
+  left: 15.417px !important;
+  inset-block-end: 2px !important;
+  translate: -50% 0 !important;
+  inline-size: 12px !important;
+  block-size: 3px !important;
+  border-radius: 999px !important;
+  background-color: var(--tt-fixed-tree-color, var(--tt-tree-color, #eab308)) !important;
+  pointer-events: none !important;
+  z-index: 3 !important;
+}
+
 .right { display: flex; flex-direction: column; min-width: 0; }
 .toolbar {
   grid-column: 1 / -1;
@@ -96,7 +237,7 @@ button { color: inherit; font: inherit; }
 }
 #zen-sidebar-top-buttons, #nav-bar, .titlebar-buttonbox, #page-action-buttons { display: flex; align-items: center; }
 #zen-sidebar-top-buttons { flex: 0 0 var(--sidebar); padding-inline: 5px 2px; color: #a5a5a5; }
-#fxa-toolbar-menu-button { margin-inline-end: auto; }
+#zen-sidebar-top-buttons .toolbar-spring { flex: 1; min-width: 4px; }
 #fxa-toolbar-menu-button img { border-radius: 50%; }
 #nav-bar { flex: 1; min-width: 0; }
 .toolbar-button { display: grid; place-items: center; width: var(--toolbar-control-width); height: var(--toolbar-control-height); flex: none; }
@@ -104,10 +245,10 @@ button { color: inherit; font: inherit; }
 .toolbar-icon img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .toolbar-icon.native-icon { background: currentColor; mask: center / contain no-repeat; }
 #back-button, #forward-button { opacity: .4; }
-/* The overflow artwork has extra transparent space around its two chevrons. */
-#nav-bar-overflow-button .toolbar-icon { scale: 1.35; }
+/* Match real Zen Browser userChrome.css 28px border-box (16px inner box => 24px chevron glyph at 2x). */
+#nav-bar-overflow-button .toolbar-icon { scale: 0.96; }
 #PanelUI-menu-button { margin-inline-end: 6px; }
-.toolbar-spring { flex: 1; max-width: 66px; min-width: 8px; }
+#nav-bar .toolbar-spring { flex: 1; max-width: 66px; min-width: 8px; }
 #urlbar {
   min-width: 0;
   flex: 12;
@@ -132,63 +273,300 @@ button { color: inherit; font: inherit; }
 }
 #PersonalToolbar { height: 28px; flex: none; display: flex; align-items: center; padding-inline: 11px; }
 #PlacesToolbarItems { display: flex; gap: 8px; color: #d5d5d5; font-weight: 650; font-size: 12px; }
-#page { flex: 1; min-height: 0; overflow: hidden; position: relative; border-radius: 0; background: #1c1b22; }
+
+#page {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+  border-radius: 0;
+  background: #19191e;
+}
+#page-focus-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background: radial-gradient(120% 100% at 100% 50%, rgba(7, 7, 10, 0.72), rgba(7, 7, 10, 0.42));
+  opacity: var(--veil-opacity, 0);
+}
+
 .page-placeholder {
-  --line: #ffffff0c;
-  --accent: #343444;
+  --line: rgba(255, 255, 255, 0.055);
+  --accent: #303346;
   height: 100%;
-  background: linear-gradient(145deg, #242428, #1e1e22 65%);
+  background:
+    radial-gradient(75% 65% at 22% 10%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 72%),
+    linear-gradient(160deg, #202026 0%, #18181d 75%);
 }
-.placeholder-header { display: flex; align-items: center; gap: 10px; padding: 18px 35px; border-bottom: 1px solid #ffffff09; }
-.placeholder-mark, .placeholder-header-end span, .placeholder-thumbnail,
-.placeholder-line, .placeholder-kicker, .placeholder-title { display: block; border-radius: 7px; background: var(--line); }
-.placeholder-mark { width: 22px; height: 22px; background: var(--accent); }
-.placeholder-header > .placeholder-line { width: 78px; }
-.placeholder-header-end { display: flex; gap: 14px; margin-inline-start: auto; }
-.placeholder-header-end span { width: 37px; height: 7px; }
-.placeholder-body { width: min(76%, 670px); margin-inline: auto; padding-top: 67px; }
-.placeholder-copy { display: grid; gap: 9px; }
-.placeholder-kicker { width: 66px; height: 9px; background: var(--accent); }
-.placeholder-title { width: 68%; height: 32px; margin-block: 3px 9px; background: #ffffff15; }
-.placeholder-line { height: 8px; }
-.placeholder-copy .placeholder-line { width: 84%; }
-.placeholder-copy .placeholder-line:last-child { width: 63%; }
-.placeholder-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 30px; }
-.placeholder-card { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: center; gap: 12px; min-height: 64px; padding: 13px; border: 1px solid #ffffff0c; border-radius: 11px; background: #ffffff04; }
-.placeholder-thumbnail { height: 36px; background: var(--accent); }
-.placeholder-card .placeholder-line { width: 68%; }
-.placeholder-card .placeholder-line:last-child { width: 44%; margin-top: 7px; }
-.page-placeholder[data-layout="stack"] .placeholder-cards { grid-template-columns: 1fr; width: 84%; }
-.page-placeholder[data-layout="stack"] .placeholder-title { width: 57%; }
-.page-placeholder[data-layout="cards"] .placeholder-card { grid-template-columns: 1fr; }
-.page-placeholder[data-layout="cards"] .placeholder-thumbnail { height: 82px; }
-.page-placeholder[data-layout="cards"] .placeholder-title { width: 52%; }
-.virtual { width:100%; height:100%; display:block; contain:paint; }
-#caption { position: fixed; inset-inline-end: 24px; inset-block-end: 24px; z-index: 10002; display:grid; gap:4px; padding:13px 16px 14px; min-inline-size: 260px; max-inline-size: 390px; background:#252229f5; border:1px solid #6d5c49; border-radius:10px; pointer-events:none; transition: inset-block-end 180ms ease; }
-body.has-toast #caption { inset-block-end: 48px; }
-#caption-title { color:#f7e8cf; font-size:15px; font-weight:700; }
-#caption-detail { color:#d4cdd3; font-size:12px; line-height:1.5; }
-#pointer { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 10004; }
-#click-ring { position:fixed; z-index:10003; top:0;left:0; width:24px;height:24px; border-radius:50%; border:1.5px solid #f6d19c; pointer-events:none; }
-.sineItem { position:absolute; inset:0; z-index:5; background:#17161bbf; display:grid; place-items:center; }
-.settings-page { padding:30px; color:#e9e5ec; font-size:24px; }
-.sineItemPreferenceDialog { max-height:calc(100% - 24px); overflow:auto; padding:20px; background:#23222b; color:#fbfbfe; border:1px solid #52505f; border-radius:5px; }
-.sineItemPreferenceDialogTopBar { display:flex; justify-content:space-between; align-items:center; border-bottom:1px dashed #57545e; }
-.sineItemPreferenceDialogTopBar h3 { font-size:17px; margin:0; }
-.sineItemPreferenceDialogTopBar button,.sineItemPreferenceDialogContent menulist { background:#2d2b35; border:1px solid #514e5d; border-radius:8px; padding:6px 11px; }
-.sineItemPreferenceDialogTopBar .settings-close { display: inline-flex; align-items: center; min-width: 86px; }
-#page .sineItem[mod-id="tabs-tree"] .sineItemPreferenceDialogContent > hbox[id^="sine-tabs-tree-"] {
+.placeholder-header {
+  display: flex;
   align-items: center;
-  min-block-size: 32px;
+  gap: 10px;
+  padding: 16px 34px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.045);
 }
-.sineItemPreferenceDialogContent checkbox { display: grid; place-items: center; padding-inline-end: 6px; }
-.sineItemPreferenceDialogContent checkbox > input {
-  appearance: auto;
-  -moz-theme: non-native;
-  accent-color: #cfaf88;
-  width: 16px;
-  height: 16px;
+.placeholder-mark, .placeholder-header-end span, .placeholder-thumbnail,
+.placeholder-line, .placeholder-kicker, .placeholder-title {
+  display: block;
+  border-radius: 6px;
+  background: var(--line);
+}
+.placeholder-mark { width: 20px; height: 20px; border-radius: 6px; background: var(--accent); opacity: 0.85; }
+.placeholder-header > .placeholder-line { width: 84px; height: 7px; }
+.placeholder-header-end { display: flex; gap: 14px; margin-inline-start: auto; }
+.placeholder-header-end span { width: 34px; height: 6px; }
+.placeholder-body { width: min(76%, 650px); margin-inline: auto; padding-top: 58px; }
+.placeholder-copy { display: grid; gap: 10px; }
+.placeholder-kicker { width: 58px; height: 8px; border-radius: 99px; background: var(--accent); opacity: 0.9; }
+.placeholder-title { width: 64%; height: 28px; margin-block: 2px 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.11); }
+.placeholder-line { height: 7px; }
+.placeholder-copy .placeholder-line { width: 82%; }
+.placeholder-copy .placeholder-line:last-child { width: 58%; }
+.placeholder-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 28px; }
+.placeholder-card {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 62px;
+  padding: 13px 15px;
+  border: 1px solid rgba(255, 255, 255, 0.055);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.022);
+  transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease;
+}
+.placeholder-card-lines { display: grid; gap: 7px; }
+.placeholder-card .placeholder-line { width: 76%; }
+.placeholder-card .placeholder-line:last-child { width: 48%; }
+.placeholder-thumbnail { width: 36px; height: 36px; border-radius: 8px; background: var(--accent); opacity: 0.82; }
+.placeholder-link-arrow {
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.34);
+  transition: color 160ms ease, transform 160ms ease;
+}
+.placeholder-card[data-demo-link-hover] {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.055);
+}
+.placeholder-card[data-demo-link-hover] .placeholder-link-arrow {
+  color: rgba(255, 255, 255, 0.82);
+  transform: translate(1.5px, -1.5px);
+}
+.page-placeholder[data-layout="stack"] .placeholder-cards { grid-template-columns: 1fr; width: 78%; }
+.page-placeholder[data-layout="stack"] .placeholder-title { width: 55%; }
+.page-placeholder[data-layout="cards"] .placeholder-card { grid-template-columns: 36px minmax(0, 1fr); }
+
+.virtual { position: relative; z-index: 5; width: 100%; height: 100%; display: block; contain: paint; }
+.settings-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #2a2a2a;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+.settings-frame.is-open {
+  visibility: visible;
+  pointer-events: auto;
+  z-index: 6;
+}
+
+/* Visual Tab Drag Ghost */
+#drag-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 2147483644;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  max-width: 218px;
+  padding: 0 11px 0 9px;
+  border-radius: 9px;
+  background: rgba(38, 38, 46, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.52);
+  color: #f4f4f6;
+  font-size: 13px;
+  font-weight: 500;
+  pointer-events: none;
+}
+#drag-ghost[data-invalid] {
+  border-color: rgba(248, 113, 113, 0.88);
+  background: rgba(52, 29, 34, 0.96);
+  box-shadow:
+    0 0 0 3px rgba(248, 113, 113, 0.18),
+    0 14px 32px rgba(0, 0, 0, 0.56);
+}
+#drag-ghost-icon { width: 15px; height: 15px; flex: none; object-fit: contain; }
+#drag-ghost-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#drag-ghost-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 17px;
+  min-width: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(59, 130, 246, 0.28);
+  color: #93c5fd;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Keep #tt-toast anchored flush to the true bottom-right corner of #page / #window-shell under any camera zoom */
+#tt-toast {
+  right: 0 !important;
+  bottom: 0 !important;
+  transform: none !important;
+  --tt-toast-width: calc(1280px - var(--sidebar)) !important;
+}
+
+/* Symmetric Opening & Closing Apple Brand Bookend:
+ * Horizontal lockup centered on screen: Left squircle Logo icon,
+ * Right vertical stack with "标签树" on top and left-aligned tagline below.
+ */
+#apple-bookend {
+  position: fixed;
+  inset: 0;
+  z-index: 22;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.bookend-core {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 22px;
+}
+.bookend-title-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 6px;
+}
+.bookend-logo-tile {
+  width: 72px;
+  height: 72px;
+  flex: none;
+  border-radius: 19px;
+  corner-shape: squircle;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(120% 120% at 30% 15%, rgba(250, 173, 20, 0.20), rgba(250, 173, 20, 0.03) 65%),
+    linear-gradient(180deg, #1a1920 0%, #101015 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 0 0 1px rgba(250, 173, 20, 0.26),
+    0 20px 50px rgba(0, 0, 0, 0.72),
+    0 0 42px rgba(250, 173, 20, 0.14);
+}
+.bookend-logo-svg {
+  width: 38px;
+  height: 38px;
+  filter: drop-shadow(0 2px 10px rgba(250, 173, 20, 0.32));
+}
+.bookend-brand {
   margin: 0;
+  font-size: 38px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.12;
+  white-space: nowrap;
+  background: linear-gradient(180deg, #ffffff 20%, #c8c8d2 100%);
+  background-clip: text;
+  color: transparent;
 }
-.sineItemPreferenceDialogContent menulist::after { content:"⌄"; margin-inline-start:9px; }
-.sineItemPreferenceDialogContent menulist > * { display:none; }
+.bookend-tagline {
+  margin: 0;
+  padding-inline-start: 1px;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  text-align: left;
+  color: rgba(228, 228, 236, 0.74);
+  white-space: nowrap;
+}
+
+/* Apple WWDC Minimal Screen-Space Feature Super (Unwrapped Single-Line Subtitle, Borderless, Arrowless) */
+#apple-super {
+  position: fixed;
+  z-index: 18;
+  display: grid;
+  gap: 7px;
+  width: max-content;
+  max-inline-size: none;
+  padding: 16px 22px;
+  border-radius: 18px;
+  pointer-events: none;
+}
+#apple-super::before {
+  content: "";
+  position: absolute;
+  inset: -72px -96px;
+  z-index: -1;
+  background: radial-gradient(
+    closest-side at 50% 50%,
+    rgba(6, 6, 9, 0.82) 0%,
+    rgba(6, 6, 9, 0.44) 54%,
+    rgba(6, 6, 9, 0) 100%
+  );
+  pointer-events: none;
+}
+#apple-super[data-surface="plinth"] {
+  background: rgba(12, 12, 16, 0.86);
+  backdrop-filter: blur(28px) saturate(160%);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.65),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
+}
+#apple-super[data-surface="plinth"]::before {
+  display: none;
+}
+#super-title {
+  color: #ffffff;
+  font-size: 22.5px;
+  font-weight: 700;
+  line-height: 1.28;
+  letter-spacing: -0.018em;
+  white-space: nowrap;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.55);
+}
+#super-sub {
+  color: rgba(232, 232, 238, 0.78);
+  font-size: 13.8px;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: -0.004em;
+  white-space: nowrap;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.5);
+}
+#apple-super[data-surface="plinth"] #super-title {
+  font-size: 19.5px;
+}
+#apple-super[data-surface="plinth"] #super-sub {
+  font-size: 13.2px;
+}
+
+#pointer { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 2147483647; }
+#click-ring {
+  position: fixed;
+  z-index: 2147483646;
+  top: 0;
+  left: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.72);
+  pointer-events: none;
+}

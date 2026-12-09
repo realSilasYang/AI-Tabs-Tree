@@ -6,7 +6,7 @@
     "use strict";
 
     globalThis.__tabsTreeModFactory = (deps) => {
-        const { C, gBrowser } = deps;
+        const { C, gBrowser, document } = deps;
         const { ATTR, SECTION_CLASS, MAX_DEPTH_WALK, MAX_PERSISTENT_ANCESTORS } = C;
 
     // =========================================================================
@@ -54,6 +54,18 @@
             return gBrowser.isTab(node) ? [node] : (node.tabs?.filter((t) => !t.closing) ?? []);
         }
 
+        /** 包含正在关闭的分屏成员兜底列表，确保分屏组整体关闭期间仍能正确读取原父节点与折叠状态。 */
+        #anyMembersOf(node) {
+            const live = this.membersOf(node);
+            if (live.length) {
+                return live;
+            }
+            if (node && !gBrowser.isTab(node) && Array.isArray(node.tabs)) {
+                return node.tabs;
+            }
+            return [];
+        }
+
         /** 代表整个节点的主标签页（父链接指向目标、折叠箭头与引导线挂载点）。 */
         leadOf(node) {
             return this.membersOf(node)[0] ?? null;
@@ -81,14 +93,22 @@
             return document.querySelectorAll(`.${SECTION_CLASS}`);
         }
 
-        allNodes() {
+        nodesInSection(section) {
             const nodes = [];
-            for (const section of this.sections()) {
+            if (section?.classList?.contains(SECTION_CLASS)) {
                 for (const el of section.children) {
                     if (!this.isTransparent(el) && this.isNode(el)) {
                         nodes.push(el);
                     }
                 }
+            }
+            return nodes;
+        }
+
+        allNodes() {
+            const nodes = [];
+            for (const section of this.sections()) {
+                nodes.push(...this.nodesInSection(section));
             }
             return nodes;
         }
@@ -121,7 +141,7 @@
         }
 
         parentOf(node) {
-            for (const member of this.membersOf(node)) {
+            for (const member of this.#anyMembersOf(node)) {
                 const parentTab = this.parentTabOf(member);
                 if (parentTab) {
                     const parent = this.nodeOf(parentTab);
@@ -134,11 +154,24 @@
         }
 
         isAncestor(ancestor, node) {
+            if (!ancestor || !node || ancestor === node) {
+                return false;
+            }
             let current = node;
+            let slow = node;
             for (let i = 0; i < MAX_DEPTH_WALK && current; i++) {
                 current = this.parentOf(current);
+                if (!current) {
+                    return false;
+                }
                 if (current === ancestor) {
                     return true;
+                }
+                if (i & 1) {
+                    slow = this.parentOf(slow);
+                    if (current === slow) {
+                        return false;
+                    }
                 }
             }
             return false;
@@ -176,7 +209,7 @@
             }
             const dist = new Map([[node, 0]]);
             const path = [];
-            let maxHeight = 0;
+            let maxHeight = node.hasAttribute?.(ATTR.virtualGroup) ? 1 : 0;
             for (const el of section.children) {
                 if (el === node || this.isTransparent(el) || !this.isNode(el)) {
                     continue;
@@ -202,6 +235,12 @@
                     if (baseDist >= 0) {
                         baseDist++;
                         dist.set(path[i], baseDist);
+                        const effectiveDist = path[i].hasAttribute?.(ATTR.virtualGroup)
+                            ? baseDist + 1
+                            : baseDist;
+                        if (effectiveDist > maxHeight) {
+                            maxHeight = effectiveDist;
+                        }
                     } else {
                         dist.set(path[i], -1);
                     }
@@ -388,7 +427,7 @@
         }
 
         hasCollapsedAttr(node) {
-            return this.membersOf(node).some((t) => t.hasAttribute(ATTR.collapsed));
+            return this.#anyMembersOf(node).some((t) => t.hasAttribute(ATTR.collapsed));
         }
 
         isCollapsed(node) {
@@ -397,31 +436,51 @@
 
         /** 判断节点自身是否存在处于折叠状态的严格祖先。 */
         ancestorsCollapsed(node) {
+            if (!node) {
+                return false;
+            }
             let cur = this.parentOf(node);
+            let slow = node;
             for (let i = 0; i < MAX_DEPTH_WALK && cur; i++) {
-                if (cur.parentElement !== node.parentElement) {
+                if (cur === node || cur.parentElement !== node.parentElement) {
                     return false;
                 }
                 if (this.isCollapsed(cur)) {
                     return true;
                 }
                 cur = this.parentOf(cur);
+                if (i & 1) {
+                    slow = this.parentOf(slow);
+                    if (cur && cur === slow) {
+                        return false;
+                    }
+                }
             }
             return false;
         }
 
         /** 返回指定节点的最高层折叠祖先（用于穿透被折叠藏起的子节点）。 */
         highestCollapsedAncestor(node) {
+            if (!node) {
+                return null;
+            }
             let highest = null;
             let cur = this.parentOf(node);
+            let slow = node;
             for (let i = 0; i < MAX_DEPTH_WALK && cur; i++) {
-                if (cur.parentElement !== node.parentElement) {
+                if (cur === node || cur.parentElement !== node.parentElement) {
                     break;
                 }
                 if (this.isCollapsed(cur)) {
                     highest = cur;
                 }
                 cur = this.parentOf(cur);
+                if (i & 1) {
+                    slow = this.parentOf(slow);
+                    if (cur && cur === slow) {
+                        break;
+                    }
+                }
             }
             return highest;
         }
@@ -456,42 +515,10 @@
             return tail;
         }
 
-        /**
-         * 单遍扫描同一 section，按“连续前序栈”构建平面索引供关闭切页顺位查询，
-         * 不依赖可能尚未刷新的 ATTR.hidden 派生属性。
-         */
-        buildSectionIndex(section) {
-            const entries = [];
-            const byNode = new Map();
-            if (!section) {
-                return { entries, byNode };
-            }
-            let stack = [];
-            for (const el of section.children) {
-                if (this.isTransparent(el)) {
-                    continue;
-                }
-                if (!this.isNode(el)) {
-                    stack = [];
-                    continue;
-                }
-                const parent = this.parentOf(el);
-                const index = parent ? stack.lastIndexOf(parent) : -1;
-                stack.length = index + 1;
-                const entry = {
-                    idx: entries.length,
-                    node: el,
-                    parent: stack.at(-1) ?? null,
-                    visible: !stack.some((n) => this.isCollapsed(n)),
-                };
-                entries.push(entry);
-                byNode.set(el, entry);
-                stack.push(el);
-            }
-            return { entries, byNode };
-        }
-
         idOf(tab) {
+            if (!tab) {
+                return null;
+            }
             if (!tab.id) {
                 tab.id = `tt-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
             }
@@ -500,7 +527,7 @@
 
         /** 获取节点对外声明的父节点 ID（可能为跨空间或已失效的悬空 ID）。 */
         parentIdOf(node) {
-            const members = this.membersOf(node);
+            const members = this.#anyMembersOf(node);
             for (const member of members) {
                 const id = member.getAttribute(ATTR.parent);
                 if (id && !members.some((m) => m.id === id)) {
@@ -571,7 +598,7 @@
         detach(tab) {
             this.hoverExpanded.delete(tab);
             this.promoteAllChildren(tab);
-            const members = this.membersOf(tab);
+            const members = this.#anyMembersOf(tab);
             for (const member of members) {
                 this.#clearDetachedAttrs(member);
             }

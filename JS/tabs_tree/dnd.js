@@ -6,8 +6,15 @@
     "use strict";
 
     globalThis.__tabsTreeModFactory = (deps) => {
-        const { C, SCRIPT_NAME, patchMethod, document, gBrowser } = deps;
-        const { ATTR, SECTION_CLASS, TAB_DROP_TYPE, INDENT_PX, CHILD_DROP_ZONE, DROP_LVL_STEP_PX, HOVER_EXPAND_DELAY_MS, MAX_DEPTH_WALK, getMaxTreeDepth, isSidebarExpanded } = C;
+        const {
+            C,
+            SCRIPT_NAME,
+            patchMethod,
+            window,
+            document,
+            gBrowser,
+        } = deps;
+        const { ATTR, SECTION_CLASS, TAB_DROP_TYPE, INDENT_PX, CHILD_DROP_ZONE, DROP_LVL_STEP_PX, HOVER_EXPAND_DELAY_MS, MAX_DEPTH_WALK, getMaxTreeDepth, isSidebarExpanded, isSidebarRtl } = C;
 
     // =========================================================================
     // 【模块 4：拖拽挂载子标签 (DragAndDrop)】 - 通过独立洋葱补丁机制分层挂钩
@@ -26,6 +33,7 @@
         #boundaryState = null;
         #boundaryIntent = null;
         #dragging = false;
+        #subtreeHeightCache = new WeakMap();
         intent = null;
 
         #onInvalidAction;
@@ -52,6 +60,11 @@
             if (typeof dnd.handle_dragover === "function") {
                 patches.push(
                     patchMethod(dnd, "handle_dragover", (orig) => function (event) {
+                        try {
+                            self.#prepareBeforeNativeDragOver(event);
+                        } catch (e) {
+                            console.error(`[Sine:${SCRIPT_NAME}] dragover 预处理异常:`, e);
+                        }
                         const result = orig.call(this, event);
                         try {
                             self.#onDragOver(event, this);
@@ -71,6 +84,16 @@
                             self.#clearHoverNotice({ hideActive: true });
                             self.#setTarget(null);
                             self.#clearBoundaryState();
+                            const dragged = event.dataTransfer?.mozGetDataAt?.(TAB_DROP_TYPE, 0);
+                            if (!dragged || dragged.ownerDocument !== document) {
+                                self.#dragging = false;
+                                self.#subtreeHeightCache = new WeakMap();
+                                queueMicrotask(() => {
+                                    if (self.reconcileHoverExpanded()) {
+                                        self.#onHoverRestore?.();
+                                    }
+                                });
+                            }
                         }
                         return orig.call(this, event);
                     })
@@ -80,12 +103,13 @@
             if (typeof dnd.handle_drop === "function") {
                 patches.push(
                     patchMethod(dnd, "handle_drop", (orig) => function (event) {
+                        self.intent = null;
                         const target = self.#target;
                         const boundaryState = !target ? self.#boundaryState : null;
                         const boundaryIntent = !target ? self.#boundaryIntent : null;
                         const nodes = self.#draggedNodes(event);
                         const dragged = event.dataTransfer?.mozGetDataAt(TAB_DROP_TYPE, 0);
-                        const splitting = !!document.querySelector("zen-split-fake-tab");
+                        const splitting = self.#isSplitting();
                         const sidebarExpanded = isSidebarExpanded();
                         let directReason = null;
                         let dropReason = null;
@@ -127,6 +151,7 @@
                             event.preventDefault?.();
                             event.stopPropagation?.();
                             self.#dragging = false;
+                            self.#subtreeHeightCache = new WeakMap();
                             self.#clearHoverTimer();
                             self.#clearHoverNotice({ hideActive: false });
                             self.#setTarget(null);
@@ -145,6 +170,7 @@
                         }
 
                         self.#dragging = false;
+                        self.#subtreeHeightCache = new WeakMap();
                         self.#clearHoverTimer();
                         self.#clearHoverNotice({ hideActive: !dropReason });
                         self.#setTarget(null);
@@ -157,7 +183,9 @@
                                 expandParent: true,
                             };
                         } else if (dragged && nodes && !splitting) {
-                            outsideCollapsed = self.#fixCollapsedDropPosition(event, dragged, nodes);
+                            outsideCollapsed = self.#fixCollapsedDropPosition(event, dragged, nodes, {
+                                forDrop: true,
+                            });
                             if (boundaryIntent) {
                                 self.intent = boundaryIntent;
                             }
@@ -169,9 +197,10 @@
                                 self.#ensureDroppedAfterCollapsed(outsideCollapsed, nodes);
                             }
                             if (nodes?.length) {
-                                self.setLastDroppedNodes(nodes);
+                                self.#lastDroppedNodes = nodes;
                             }
                             self.#applyIntent();
+                            self.intent = null;
                             if (dropReason) {
                                 self.#onInvalidAction?.(dropReason, { duration: 2600 });
                             }
@@ -184,6 +213,8 @@
                 patches.push(
                     patchMethod(dnd, "handle_dragend", (orig) => function (event) {
                         self.#dragging = false;
+                        self.#subtreeHeightCache = new WeakMap();
+                        self.intent = null;
                         self.#clearHoverTimer();
                         self.#clearHoverNotice({ hideActive: true });
                         self.#setTarget(null);
@@ -209,13 +240,103 @@
                     } catch (_) {}
                 }
                 self.#dragging = false;
+                self.#subtreeHeightCache = new WeakMap();
+                self.intent = null;
                 self.#clearHoverTimer();
                 self.#clearHoverNotice({ hideActive: true });
+                if (self.reconcileHoverExpanded()) {
+                    try {
+                        self.#onHoverRestore?.();
+                    } catch (_) {}
+                }
                 self.#hoverExpanded.clear();
                 self.#lastDroppedNodes = null;
                 self.#clearBoundaryState();
                 self.#setTarget(null);
             };
+        }
+
+        #isSplitting() {
+            return Boolean(document?.querySelector?.("zen-split-fake-tab"));
+        }
+
+        #subtreeHeightOf(node) {
+            if (!node) {
+                return 0;
+            }
+            const cached = this.#subtreeHeightCache.get(node);
+            if (cached !== undefined) {
+                return cached;
+            }
+            const h = this.#tree.subtreeHeightOf(node);
+            if (this.#dragging) {
+                this.#subtreeHeightCache.set(node, h);
+            }
+            return h;
+        }
+
+        #isHiddenByTree(el) {
+            return Boolean(
+                el &&
+                    (el.hasAttribute?.(ATTR.hidden) || Boolean(el.closest?.(`[${ATTR.hidden}]`)))
+            );
+        }
+
+        /**
+         * 在 Zen 原生 handle_dragover 运行前净化 dragData：
+         * 1. 移除多选 movingTabs 中可能混入的 [tt-hidden] 0×0 子标签（由子树重排自动跟随父节点移动），防止 shiftSize 变负；
+         * 2. 若上一帧遗留的 dragData.dropElement 已断开或处于 [tt-hidden] 隐藏状态，先回退到可见折叠祖先或清空，
+         *    防止原生 #applyDragoverIndicator 测量到 0×0 矩形而将指示条画到窗口左上角 (0, 0)。
+         */
+        #prepareBeforeNativeDragOver(event) {
+            const dragged = event.dataTransfer?.mozGetDataAt?.(TAB_DROP_TYPE, 0);
+            const dragData = dragged?._dragData;
+            if (!dragData) {
+                return;
+            }
+            if (Array.isArray(dragData.movingTabs) && dragData.movingTabs.length > 1) {
+                const tree = this.#tree;
+                const rawNodeSet = new Set(
+                    dragData.movingTabs.filter((t) => gBrowser.isTab(t)).map((t) => tree.nodeOf(t))
+                );
+                const shouldStripHiddenDescendant = (t) => {
+                    if (t === dragged || !this.#isHiddenByTree(t) || !gBrowser.isTab(t)) {
+                        return false;
+                    }
+                    const p = tree.parentOf(tree.nodeOf(t));
+                    return Boolean(p && this.#isMovingNode(p, rawNodeSet));
+                };
+                if (dragData.movingTabs.some(shouldStripHiddenDescendant)) {
+                    const visibleMoving = dragData.movingTabs.filter(
+                        (t) => !shouldStripHiddenDescendant(t)
+                    );
+                    if (visibleMoving.length) {
+                        dragData.movingTabs = visibleMoving;
+                        if (dragData.movingTabsSet instanceof Set) {
+                            dragData.movingTabsSet = new Set(visibleMoving);
+                        }
+                    }
+                }
+            }
+            const de = dragData.dropElement;
+            if (!de) {
+                return;
+            }
+            if (!de.isConnected) {
+                dragData.dropElement = null;
+                return;
+            }
+            if (this.#isHiddenByTree(de)) {
+                const tree = this.#tree;
+                const deNode = tree.isNode(de) ? de : gBrowser.isTab(de) ? tree.nodeOf(de) : null;
+                const visAnc = deNode ? tree.highestCollapsedAncestor(deNode) : null;
+                if (visAnc && visAnc.isConnected && !this.#isHiddenByTree(visAnc)) {
+                    dragData.dropElement = tree.leadOf(visAnc) ?? visAnc;
+                    dragData.dropBefore = false;
+                } else {
+                    dragData.dropElement = null;
+                }
+            }
         }
 
         #draggedNodes(event) {
@@ -237,7 +358,7 @@
             const row = event.target.closest?.(".tabbrowser-tab, tab-group[split-view-group]");
             const target = row && tree.nodeOf(row);
             const maxDepth = getMaxTreeDepth();
-            const splitting = !!document.querySelector("zen-split-fake-tab");
+            const splitting = this.#isSplitting();
             const rect = target ? window.windowUtils.getBoundsWithoutFlushing(target) : null;
             const ratio = rect && rect.height > 0 ? (event.clientY - rect.top) / rect.height : -1;
             const inChildZone = ratio >= CHILD_DROP_ZONE[0] && ratio <= CHILD_DROP_ZONE[1];
@@ -260,7 +381,7 @@
                 const targetDepth = tree.depthOf(target);
                 valid =
                     targetDepth < maxDepth &&
-                    nodes.every((n) => targetDepth + 1 + tree.subtreeHeightOf(n) <= maxDepth);
+                    nodes.every((n) => targetDepth + 1 + this.#subtreeHeightOf(n) <= maxDepth);
             }
 
             if (valid) {
@@ -268,8 +389,12 @@
             }
 
             if (!valid) {
+                const prevTarget = this.#target;
                 this.#clearHoverTimer();
                 this.#setTarget(null);
+                if (prevTarget && dragged?._dragData) {
+                    dragged._dragData.animLastScreenPos = undefined;
+                }
                 const directReason = this.#classifyInvalidHover({
                     dragged,
                     nodes,
@@ -287,10 +412,12 @@
                 }
                 let boundaryReason = null;
                 if (dragged && nodes && isSidebarExpanded()) {
-                    this.#fixCollapsedDropPosition(event, dragged, nodes);
-                    boundaryReason = this.#updateBoundaryDropDepth(event, dragged, nodes);
+                    this.#fixCollapsedDropPosition(event, dragged, nodes, { forDrop: false });
+                    this.#ensureValidDropIndicator(event, dnd, dragged, nodes, splitting);
+                    boundaryReason = this.#updateBoundaryDropDepth(event, dragged, nodes, splitting);
                 } else {
                     this.#clearBoundaryState();
+                    this.#ensureValidDropIndicator(event, dnd, dragged, nodes, splitting);
                 }
                 if (boundaryReason) {
                     this.#scheduleHoverNotice(boundaryReason);
@@ -312,16 +439,130 @@
         #clearInvalidDragVisuals(dnd, dragData) {
             if (dragData) {
                 dragData.dropElement = null;
+                dragData.animLastScreenPos = undefined;
             }
             try {
                 dnd?.clearDragOverVisuals?.();
             } catch (_) {}
-            if (dnd?._tabDropIndicator) {
-                dnd._tabDropIndicator.hidden = true;
-            }
             try {
                 window.gZenPinnedTabManager?.removeTabContainersDragoverClass?.();
             } catch (_) {}
+        }
+
+        /**
+         * 校验并修复 Zen 原生 #zen-drag-indicator 几何状态：
+         * - 若原生因 4px 行间距二分未命中而回退到远离当前光标的旧 dropElement，对齐到当前悬停可见节点；
+         * - 若指示条处于未初始化、宽度 <= 0 或左上角 (0, 0) 异常状态，立即重定位或移除，杜绝左上角残影。
+         */
+        #ensureValidDropIndicator(event, dnd, dragged, nodes, splitting = this.#isSplitting()) {
+            const ind = document.getElementById("zen-drag-indicator");
+            if (!ind || this.#target || splitting) {
+                return;
+            }
+            const orientation = ind.getAttribute("orientation") || "";
+            if (orientation === "vertical") {
+                return;
+            }
+            const indWidth = parseFloat(ind.style.getPropertyValue("--indicator-width"));
+            const rawTopVar = ind.style.getPropertyValue("--indicator-top");
+            const rawStyleTop = ind.style.top;
+            const indTop = parseFloat(rawTopVar || rawStyleTop);
+            const indLeft = parseFloat(ind.style.getPropertyValue("--indicator-left"));
+
+            const isBogusZero =
+                !orientation ||
+                !Number.isFinite(indWidth) ||
+                indWidth <= 0 ||
+                !Number.isFinite(indTop) ||
+                (indTop <= 4 && (!Number.isFinite(indLeft) || indLeft <= 6));
+
+            const tree = this.#tree;
+            const dragData = dragged?._dragData;
+            const hoveredRow = event.target?.closest?.(
+                ".tabbrowser-tab, tab-group[split-view-group]"
+            );
+            const hoveredNode =
+                hoveredRow && !this.#isHiddenByTree(hoveredRow) ? tree.nodeOf(hoveredRow) : null;
+            const movingSet = nodes?.length ? new Set(nodes) : null;
+            const canSnapToHovered =
+                dragged &&
+                !dragged.hasAttribute?.("zen-essential") &&
+                hoveredNode &&
+                tree.isNode(hoveredNode) &&
+                !this.#isMovingNode(hoveredNode, movingSet) &&
+                nodes?.every(
+                    (n) => tree.isNode(n) && n.parentElement === hoveredNode.parentElement
+                );
+
+            const hoveredRect = canSnapToHovered
+                ? window.windowUtils?.getBoundsWithoutFlushing?.(hoveredNode)
+                : null;
+            const validHoveredRect =
+                hoveredRect && hoveredRect.width > 12 && hoveredRect.height > 0 && hoveredRect.top > 4;
+
+            const isFarFromHovered =
+                validHoveredRect &&
+                Number.isFinite(event.clientY) &&
+                Number.isFinite(indTop) &&
+                Math.abs(indTop - event.clientY) > Math.max(96, hoveredRect.height * 2.4);
+
+            if (!isBogusZero && !isFarFromHovered) {
+                return;
+            }
+
+            if (validHoveredRect) {
+                const dropBefore =
+                    typeof dnd?._dropsBefore === "function"
+                        ? dnd._dropsBefore(event, hoveredRect)
+                        : (event.clientY - hoveredRect.top) / hoveredRect.height <= 0.5;
+                const top = Math.round(
+                    dropBefore ? hoveredRect.top : hoveredRect.top + hoveredRect.height
+                );
+                const separation = 4;
+                if (typeof dnd?._placeDropIndicator === "function") {
+                    dnd._placeDropIndicator({
+                        left: hoveredRect.left + separation / 2,
+                        width: hoveredRect.width - separation,
+                        top,
+                    });
+                } else {
+                    ind.setAttribute("orientation", "horizontal");
+                    ind.style.setProperty("--indicator-left", `${hoveredRect.left + separation / 2}px`);
+                    ind.style.setProperty("--indicator-width", `${hoveredRect.width - separation}px`);
+                    ind.style.setProperty("--indicator-top", `${top}px`);
+                }
+                if (dragData) {
+                    dragData.dropElement = dropBefore
+                        ? (tree.leadOf(hoveredNode) ?? hoveredNode)
+                        : (tree.membersOf(hoveredNode).at(-1) ?? hoveredNode);
+                    dragData.dropBefore = dropBefore;
+                }
+                return;
+            }
+
+            if (isBogusZero) {
+                const de = dragData?.dropElement;
+                const deVis = de && de.isConnected && !this.#isHiddenByTree(de) ? de : null;
+                const deRect = deVis
+                    ? window.windowUtils?.getBoundsWithoutFlushing?.(deVis)
+                    : null;
+                if (deRect && deRect.width > 12 && deRect.height > 0 && deRect.top > 4) {
+                    const top = Math.round(
+                        dragData.dropBefore ? deRect.top : deRect.top + deRect.height
+                    );
+                    const separation = 4;
+                    ind.setAttribute("orientation", "horizontal");
+                    ind.style.setProperty("--indicator-left", `${deRect.left + separation / 2}px`);
+                    ind.style.setProperty("--indicator-width", `${deRect.width - separation}px`);
+                    ind.style.setProperty("--indicator-top", `${top}px`);
+                    return;
+                }
+                try {
+                    window.gZenPinnedTabManager?.removeTabContainersDragoverClass?.();
+                } catch (_) {
+                    ind.remove();
+                }
+            }
         }
 
         #scheduleHoverNotice(reason) {
@@ -389,7 +630,7 @@
                     const targetDepth = tree.depthOf(target);
                     if (
                         targetDepth >= maxDepth ||
-                        nodes.some((n) => targetDepth + 1 + tree.subtreeHeightOf(n) > maxDepth)
+                        nodes.some((n) => targetDepth + 1 + this.#subtreeHeightOf(n) > maxDepth)
                     ) {
                         return { code: "maxDepth", maxDepth };
                     }
@@ -487,6 +728,7 @@
                     tree.hasChildren(target)
                 ) {
                     this.#hoverExpanded.add(target);
+                    this.#subtreeHeightCache = new WeakMap();
                     this.#onHoverExpand?.(target);
                 }
             }, HOVER_EXPAND_DELAY_MS);
@@ -519,9 +761,11 @@
         /**
          * 防止把标签拖到“已折叠父节点”下边缘（或意外匹配到其 0 高度隐藏子节点）时，
          * 原生把标签插入父节点与首个隐藏子节点之间而导致其瞬间缩进并隐身。
-         * 返回受保护的折叠根节点，供 drop 后进一步兜底位置校对。
+         * 注意：dragover 期间必须让 dragData.dropElement 始终保持为【可见的折叠父节点】，
+         * 绝不能设为 [tt-hidden] 隐藏后代，否则下一帧原生 #applyDragoverIndicator 回退读取时
+         * 会测得 0×0 矩形并把 #zen-drag-indicator 画到窗口左上角 (0, 0)；仅在最终 drop 时重映射到末位后代。
          */
-        #fixCollapsedDropPosition(event, dragged, nodes) {
+        #fixCollapsedDropPosition(event, dragged, nodes, { forDrop = false } = {}) {
             const dragData = dragged?._dragData;
             if (!dragData) {
                 return null;
@@ -529,6 +773,19 @@
             const tree = this.#tree;
             const movingSet = new Set(nodes ?? []);
             const bounds = (el) => window.windowUtils.getBoundsWithoutFlushing(el);
+            const commitAfterCollapsed = (collapsedRoot) => {
+                if (forDrop) {
+                    const last = tree.contiguousTailOf(collapsedRoot, movingSet);
+                    if (last && last !== collapsedRoot) {
+                        dragData.dropElement = tree.membersOf(last).at(-1) ?? last;
+                        dragData.dropBefore = false;
+                        return collapsedRoot;
+                    }
+                }
+                dragData.dropElement = tree.membersOf(collapsedRoot).at(-1) ?? collapsedRoot;
+                dragData.dropBefore = false;
+                return collapsedRoot;
+            };
 
             const de = dragData.dropElement;
             const deNode = de && (tree.isNode(de) ? de : gBrowser.isTab(de) ? tree.nodeOf(de) : null);
@@ -546,20 +803,12 @@
                     dragData.dropBefore = true;
                     return null;
                 }
-                const last = tree.lastDescendantOf(hiddenParent, movingSet);
-                dragData.dropElement = tree.membersOf(last).at(-1) ?? last;
-                dragData.dropBefore = false;
-                return hiddenParent;
+                return commitAfterCollapsed(hiddenParent);
             }
 
-            // 情况 2：原生决定“放到已折叠节点 P 之后”，重映射到 P 整棵隐藏子树的最后一个节点之后
+            // 情况 2：原生决定“放到已折叠节点 P 之后”，drop 时重映射到 P 整棵隐藏子树的最后一个节点之后
             if (deNode && !dragData.dropBefore && tree.isCollapsed(deNode) && !this.#isMovingNode(deNode, movingSet)) {
-                const last = tree.lastDescendantOf(deNode, movingSet);
-                if (last && last !== deNode) {
-                    dragData.dropElement = tree.membersOf(last).at(-1) ?? last;
-                    dragData.dropBefore = false;
-                }
-                return deNode;
+                return commitAfterCollapsed(deNode);
             }
 
             // 情况 3：鼠标直接落在已折叠行的下边缘 (> 75%)
@@ -567,12 +816,7 @@
                 const rect = bounds(rowNode);
                 const ratio = rect.height > 0 ? (event.clientY - rect.top) / rect.height : -1;
                 if (ratio > CHILD_DROP_ZONE[1]) {
-                    const last = tree.lastDescendantOf(rowNode, movingSet);
-                    if (last && last !== rowNode) {
-                        dragData.dropElement = tree.membersOf(last).at(-1) ?? last;
-                        dragData.dropBefore = false;
-                    }
-                    return rowNode;
+                    return commitAfterCollapsed(rowNode);
                 }
             }
             return null;
@@ -591,7 +835,7 @@
             if (!firstMoved || tree.isAncestor(collapsedParent, firstMoved)) {
                 return;
             }
-            const lastDesc = tree.lastDescendantOf(collapsedParent, movingSet);
+            const lastDesc = tree.contiguousTailOf(collapsedParent, movingSet);
             if (
                 lastDesc &&
                 lastDesc !== collapsedParent &&
@@ -636,10 +880,6 @@
             return this.#lastDroppedNodes.some(
                 (n) => n.isConnected && (n === parent || this.#tree.isAncestor(parent, n))
             );
-        }
-
-        setLastDroppedNodes(nodes) {
-            this.#lastDroppedNodes = nodes;
         }
 
         #setTarget(node) {
@@ -753,11 +993,11 @@
          * 当拖拽落点处于“上方缩进更深、下方更浅”的边界缝隙时，根据鼠标左右位移实时选择目标深度，
          * 并同步平移 Zen 原生 #zen-drag-indicator 的左侧起笔与宽度，实现所见即所得的层级定位。
          */
-        #updateBoundaryDropDepth(event, dragged, nodes) {
+        #updateBoundaryDropDepth(event, dragged, nodes, splitting = this.#isSplitting()) {
             const dragData = dragged?._dragData;
             if (
                 !dragData ||
-                document.querySelector("zen-split-fake-tab") ||
+                splitting ||
                 event.target?.closest?.(
                     "#zen-essentials, .zen-essentials-container, .pinned-tabs-container-separator, tab-group:not([split-view-group])"
                 )
@@ -767,14 +1007,27 @@
             }
             const tree = this.#tree;
             const gap = this.#resolveGapBounds(event, dragData, nodes);
-            if (!gap || !nodes.every((n) => tree.isNode(n))) {
+            if (
+                !gap ||
+                !nodes.every(
+                    (n) =>
+                        n.ownerDocument === document &&
+                        n.parentElement === gap.section &&
+                        tree.isNode(n)
+                )
+            ) {
                 this.#clearBoundaryState();
                 return null;
             }
             const { aboveNode, belowNode } = gap;
             const aboveChain = [];
+            const seenChain = new Set();
             let cur = aboveNode;
             for (let i = 0; i < MAX_DEPTH_WALK && cur; i++) {
+                if (seenChain.has(cur)) {
+                    break;
+                }
+                seenChain.add(cur);
                 aboveChain.push(cur);
                 const p = tree.parentOf(cur);
                 if (!p || p.parentElement !== gap.section) {
@@ -789,9 +1042,10 @@
             const aboveDepth = aboveChain.length - 1;
             const belowDepth = belowNode ? tree.depthOf(belowNode) : 0;
             const maxDepthPref = getMaxTreeDepth();
-            const maxNodeHeight = Math.max(0, ...nodes.map((n) => tree.subtreeHeightOf(n)));
-            // 当唯一被拖出的是上方未折叠父节点的原直属子节点时，允许在“保持为其子级”与“退为同级”之间切换
-            const allowAsChildOfAbove = !tree.isCollapsed(aboveNode) && oldParent === aboveNode;
+            const maxNodeHeight = Math.max(0, ...nodes.map((n) => this.#subtreeHeightOf(n)));
+            // 当被拖出的是上方未折叠父节点的原直属子节点时，允许在“保持为其子级”与“退为同级”之间切换
+            const allowAsChildOfAbove =
+                !tree.isCollapsed(aboveNode) && nodes.every((n) => tree.parentOf(n) === aboveNode);
             const rawMaxDepth = allowAsChildOfAbove ? aboveDepth + 1 : aboveDepth;
             const maxGapDepth =
                 maxDepthPref > 0 ? Math.min(rawMaxDepth, maxDepthPref - maxNodeHeight) : rawMaxDepth;
@@ -811,6 +1065,8 @@
                 (oldDepth === 0 ? !oldParent : oldParent === aboveChain[oldDepth - 1]);
             const defaultDepth = matchesGapParent ? oldDepth : minDepth;
 
+            const isRtl = isSidebarRtl();
+            const dirSign = isRtl ? -1 : 1;
             const clientX = Number.isFinite(event.clientX) ? event.clientX : 0;
             let state = this.#boundaryState;
             if (
@@ -824,7 +1080,7 @@
                     matchesGapParent &&
                     Number.isFinite(dragData.screenX) &&
                     Number.isFinite(event.screenX)
-                        ? event.screenX - dragData.screenX
+                        ? (event.screenX - dragData.screenX) * dirSign
                         : 0;
                 const initialDepth = Math.max(
                     minDepth,
@@ -845,7 +1101,8 @@
                 };
                 this.#boundaryState = state;
             } else {
-                const steps = Math.trunc((clientX - state.anchorX) / DROP_LVL_STEP_PX);
+                const deltaInline = (clientX - state.anchorX) * dirSign;
+                const steps = Math.trunc(deltaInline / DROP_LVL_STEP_PX);
                 const nextDepth = Math.max(
                     minDepth,
                     Math.min(maxGapDepth, state.baseDepth + steps)
@@ -860,8 +1117,8 @@
                     state.baseDepth = nextDepth;
                     state.anchorX = clientX;
                 } else if (
-                    (nextDepth === minDepth && clientX < state.anchorX) ||
-                    (nextDepth === maxGapDepth && clientX > state.anchorX)
+                    (nextDepth === minDepth && deltaInline < 0) ||
+                    (nextDepth === maxGapDepth && deltaInline > 0)
                 ) {
                     state.anchorX = clientX;
                 }
@@ -874,33 +1131,38 @@
                 expandParent: false,
             };
 
+            const refRect = window.windowUtils?.getBoundsWithoutFlushing?.(aboveNode);
+            const topNode = belowNode ?? aboveNode;
+            const topRect = window.windowUtils?.getBoundsWithoutFlushing?.(topNode);
+            const validTopRect =
+                topRect && topRect.width > 12 && topRect.height > 0 && topRect.top > 4;
             const indicator =
                 document.getElementById("zen-drag-indicator") ??
-                (state.depth !== defaultDepth ? window.gZenPinnedTabManager?.dragIndicator : null);
-            const refNode = aboveNode ?? belowNode;
-            const refRect = refNode
-                ? window.windowUtils?.getBoundsWithoutFlushing?.(refNode)
-                : null;
-            if (indicator && refRect && refRect.width > 0) {
-                if (!indicator.style.getPropertyValue("--indicator-top")) {
-                    const topNode = belowNode ?? aboveNode;
-                    const topRect = window.windowUtils?.getBoundsWithoutFlushing?.(topNode);
-                    if (topRect) {
-                        const topPx = belowNode ? topRect.top : topRect.top + topRect.height;
-                        indicator.setAttribute("orientation", "horizontal");
-                        indicator.style.setProperty("--indicator-top", `${Math.round(topPx)}px`);
+                (state.depth !== defaultDepth && validTopRect
+                    ? window.gZenPinnedTabManager?.dragIndicator
+                    : null);
+            if (indicator && refRect && refRect.width > 12 && refRect.height > 0) {
+                const curTop = parseFloat(indicator.style.getPropertyValue("--indicator-top"));
+                if ((!Number.isFinite(curTop) || curTop <= 4) && validTopRect) {
+                    const topPx = belowNode ? topRect.top : topRect.top + topRect.height;
+                    indicator.setAttribute("orientation", "horizontal");
+                    indicator.style.setProperty("--indicator-top", `${Math.round(topPx)}px`);
+                }
+                const afterTop = parseFloat(indicator.style.getPropertyValue("--indicator-top"));
+                if (Number.isFinite(afterTop) && afterTop > 4) {
+                    const rootWidth = refRect.width + aboveDepth * INDENT_PX;
+                    const widthPx = Math.max(24, rootWidth - state.depth * INDENT_PX - 4);
+                    const leftPx = isRtl
+                        ? refRect.left + 2
+                        : refRect.left - aboveDepth * INDENT_PX + state.depth * INDENT_PX + 2;
+                    const leftStr = `${leftPx}px`;
+                    const widthStr = `${widthPx}px`;
+                    if (indicator.style.getPropertyValue("--indicator-left") !== leftStr) {
+                        indicator.style.setProperty("--indicator-left", leftStr);
                     }
-                }
-                const refDepth = refNode === aboveNode ? aboveDepth : belowDepth;
-                const rootLeft = refRect.left - refDepth * INDENT_PX;
-                const rootWidth = refRect.width + refDepth * INDENT_PX;
-                const leftStr = `${rootLeft + state.depth * INDENT_PX + 2}px`;
-                const widthStr = `${Math.max(24, rootWidth - state.depth * INDENT_PX - 4)}px`;
-                if (indicator.style.getPropertyValue("--indicator-left") !== leftStr) {
-                    indicator.style.setProperty("--indicator-left", leftStr);
-                }
-                if (indicator.style.getPropertyValue("--indicator-width") !== widthStr) {
-                    indicator.style.setProperty("--indicator-width", widthStr);
+                    if (indicator.style.getPropertyValue("--indicator-width") !== widthStr) {
+                        indicator.style.setProperty("--indicator-width", widthStr);
+                    }
                 }
             }
             return state.cappedMaxDepth
