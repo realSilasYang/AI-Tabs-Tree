@@ -32,7 +32,7 @@
 
 左侧垂直标签栏以多色树引导线与胶囊计数角标展示多级折叠结构；贴近侧栏外缘呼出「标签树」导航面板后，无需展开折叠分支，悬停任一节点即可预览从当前分支到各层子网页的完整脉络，点击顶部「标签树」标题即可直达独立设置页。
 
-### 🎬 完整操作演示视频（4K 60fps · 含拟真操作音效）
+### 🎬 演示视频
 
 <!-- tabs-tree-demo-video:start -->
 
@@ -63,7 +63,7 @@ https://github.com/user-attachments/assets/ffee630f-b43b-4ecd-b338-3a0863e50b77
 
 ## 1. 安装与首次使用
 
-### 🔖 通过 Sine 一键安装（推荐）
+### 🔖 通过 Sine 安装
 
 [Sine](https://github.com/CosmoCreeper/Sine) 是面向 Firefox 系浏览器的社区模组管理器，支持一键安装、热重载与更新管理：
 
@@ -72,12 +72,6 @@ https://github.com/user-attachments/assets/ffee630f-b43b-4ecd-b338-3a0863e50b77
    - **Sine Store 市场安装**：在市场中搜索 **AI Tabs Tree**，点击 **安装**。
    - **GitHub 仓库地址安装**：在 Sine 设置中开启 **允许从非官方来源安装 JS 脚本**（`sine.allow-unsafe-js`），输入 `realSilasYang/AI-Tabs-Tree` 后点击安装（仓库已配置归档过滤，仅下载 `< 1 MB` 的精简运行文件）。
 3. 安装后无需重启即可立即生效；点击导航面板顶部的 **标签树** 标题（或在 Sine 模组列表中点击齿轮按钮），即可打开多路由独立设置页（`chrome://sine/content/tabs-tree/settings.html`）。
-
-### 📁 本地手动安装或开发同步
-
-1. 打开 Zen Browser 配置目录中的 `chrome/sine-mods/` 文件夹。
-2. 将运行所需文件（`theme.json`、`preferences.json`、`settings.html`、`styles/`、`icons/`、`JS/`）放入 `chrome/sine-mods/tabs-tree`（若克隆了完整仓库，直接在仓库根目录运行 `python -B scripts/sync_runtime.py` 即可自动完成原子同步）。
-3. 确保 Sine 已启用 JS 模组加载，并在 `mods.json` 中启用 `tabs-tree`。
 
 ## 2. 快捷键与基本操作
 

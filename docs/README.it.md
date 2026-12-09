@@ -30,7 +30,7 @@ AI Tabs Tree trasforma la barra laterale verticale di Zen Browser in una gerarch
 
 [![Pannello di navigazione e anteprima gerarchica di AI Tabs Tree](../.demo/output/preview.en.png)](../.demo/output/preview.en.png)
 
-### 🎬 Video dimostrativo completo (4K 60fps · Effetti sonori tattili)
+### 🎬 Video dimostrativo
 
 <!-- tabs-tree-demo-video:start -->
 

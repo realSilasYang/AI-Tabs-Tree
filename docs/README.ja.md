@@ -30,7 +30,7 @@ AI Tabs Tree は Zen Browser の垂直サイドバー向けに設計された軽
 
 [![AI Tabs Tree ナビゲーションパネルと階層プレビュー](../.demo/output/preview.en.png)](../.demo/output/preview.en.png)
 
-### 🎬 操作デモ動画（4K 60fps · UI 効果音付き）
+### 🎬 デモ動画
 
 <!-- tabs-tree-demo-video:start -->
 

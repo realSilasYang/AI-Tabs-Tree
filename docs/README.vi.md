@@ -30,7 +30,7 @@ AI Tabs Tree nâng cấp thanh bên dọc của Zen Browser thành cây thẻ ph
 
 [![Bảng điều hướng và xem trước nhánh con của AI Tabs Tree](../.demo/output/preview.en.png)](../.demo/output/preview.en.png)
 
-### 🎬 Video Trình Diễn Đầy Đủ (4K 60fps · Âm Thanh Thao Tác Chân Thực)
+### 🎬 Video trình diễn
 
 <!-- tabs-tree-demo-video:start -->
 

@@ -30,7 +30,7 @@
 
 [![分頁樹導覽面板與下層懸停預覽](../.demo/output/preview.png)](../.demo/output/preview.png)
 
-### 🎬 完整操作展示影片（4K 60fps · 含擬真操作音效）
+### 🎬 示範影片
 
 <!-- tabs-tree-demo-video:start -->
 

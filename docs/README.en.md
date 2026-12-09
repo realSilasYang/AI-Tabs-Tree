@@ -32,7 +32,7 @@ AI Tabs Tree is a lightweight hierarchical tab manager built specifically for Ze
 
 The vertical tab strip displays multi-level collapsible branches with per-tree guide lines and capsule count badges. Moving to the outer edge opens the Tab Tree Navigator, where hovering any branch previews its entire nested hierarchy without expanding collapsed rows, and clicking the **Tab Tree** heading opens the standalone settings page.
 
-### 🎬 Full Walkthrough Video (4K 60fps · Tactile UI Foley Audio)
+### 🎬 Demo Video
 
 <!-- tabs-tree-demo-video:start -->
 
@@ -63,7 +63,7 @@ If AI Tabs Tree has saved you time organizing research and navigating dense tab 
 
 ## 1. Installation and First Run
 
-### 🔖 Install with Sine (Recommended)
+### 🔖 Install with Sine
 
 [Sine](https://github.com/CosmoCreeper/Sine) is a community mod manager for Firefox-based browsers supporting one-click installation, live reloading, and clean updates:
 
@@ -72,12 +72,6 @@ If AI Tabs Tree has saved you time organizing research and navigating dense tab 
    - **From Sine Store**: search for **AI Tabs Tree** in the marketplace and click **Install**.
    - **From GitHub URL**: enable **`sine.allow-unsafe-js`** (*Enable installing JS from unofficial sources*) in Sine Settings, paste `realSilasYang/AI-Tabs-Tree`, and click Install (archive filtering ensures Sine downloads only the `< 1 MB` runtime bundle).
 3. The mod activates immediately without restarting. Click the **Tab Tree** heading in the navigator panel (or the gear icon in Sine Mods) to open the standalone multi-route settings page (`chrome://sine/content/tabs-tree/settings.html`).
-
-### 📁 Manual Installation or Local Dev Sync
-
-1. Open your Zen Browser profile's `chrome/sine-mods/` directory.
-2. Copy the runtime files (`theme.json`, `preferences.json`, `settings.html`, `styles/`, `icons/`, and `JS/`) into `chrome/sine-mods/tabs-tree` (or run `python -B scripts/sync_runtime.py` from a cloned repository root).
-3. Ensure Sine JS loading is enabled and `tabs-tree` is registered in `mods.json`.
 
 ## 2. Shortcuts and Everyday Use
 

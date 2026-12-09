@@ -30,7 +30,7 @@ AI Tabs Tree verwandelt die vertikale Seitenleiste von Zen Browser in eine über
 
 [![Navigationspanel und mehrstufige Vorschau von AI Tabs Tree](../.demo/output/preview.en.png)](../.demo/output/preview.en.png)
 
-### 🎬 Vollständiges Demovideo (4K 60fps · Taktiles Sounddesign)
+### 🎬 Demovideo
 
 <!-- tabs-tree-demo-video:start -->
 
