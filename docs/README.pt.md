@@ -8,7 +8,7 @@
   <p><strong>Transforme a barra vertical do Zen Browser em uma árvore de abas recolhível com aninhamento automático, painel lateral de navegação, organização por IA e localização nativa em 42 idiomas</strong></p>
 
   <p>
-    <a href="https://github.com/realSilasYang/AI-Tabs-Tree/commits/main"><img src="https://img.shields.io/badge/version-1.2.0-faad14?style=flat-square" alt="Versão"></a>
+    <a href="https://github.com/realSilasYang/AI-Tabs-Tree/commits/main"><img src="https://img.shields.io/badge/version-1.2.1-faad14?style=flat-square" alt="Versão"></a>
     <a href="../LICENSE"><img src="https://img.shields.io/github/license/realSilasYang/AI-Tabs-Tree?style=flat-square" alt="Licença"></a>
     <a href="https://zen-browser.app/"><img src="https://img.shields.io/badge/Zen%20Browser-Vertical%20Tabs-1f1d23?style=flat-square" alt="Zen Browser"></a>
     <a href="https://github.com/CosmoCreeper/Sine"><img src="https://img.shields.io/badge/Sine%20Mod-Hot--Unload%20Ready-3b82f6?style=flat-square" alt="Sine Mod"></a>
@@ -34,7 +34,7 @@ O AI Tabs Tree transforma a barra lateral vertical do Zen Browser em uma hierarq
 
 <!-- tabs-tree-demo-video:start -->
 
-https://github.com/user-attachments/assets/8065d12c-9c80-4d3a-b295-b46141b08871
+https://github.com/user-attachments/assets/43493c01-cb5d-4b98-a06b-059c7d1fca67
 
 <!-- tabs-tree-demo-video:end -->
 

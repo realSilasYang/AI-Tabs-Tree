@@ -541,10 +541,40 @@ function addTab(entry, before = null) {
 }
 
 for (const entry of sample) {
-    if (!["scheduler", "selector", "cascade"].includes(entry[0])) addTab(entry);
+    if (!["scheduler", "selector", "cascade", "container-q", "arch-root"].includes(entry[0])) addTab(entry);
 }
-tree.setCollapsedAttr(tabs.get("css-root"), true);
-tree.setCollapsedAttr(tabs.get("arch-root"), true);
+// Build two initial Virtual Folder Tab Trees so both the opening scenes and the 12.1s 4K preview
+// showcase closed & open animated virtual folder icons alongside normal webpage trees.
+const initialVfCss = createVirtualBranchTab(
+    "vf-css",
+    IS_EN ? "CSS Layout & Grid" : "CSS 布局与网格",
+    "purple",
+    [
+        {
+            id: "css-root",
+            children: [
+                { id: "grid-hub", children: ["subgrid"] },
+            ],
+        },
+    ],
+    { collapsed: true }
+);
+const initialVfArch = createVirtualBranchTab(
+    "vf-arch",
+    IS_EN ? "Frontend State Architecture" : "前端状态架构",
+    "orange",
+    ["signals", "broadcast"],
+    { collapsed: false }
+);
+const initialDraft = tabs.get("draft");
+workspaceSection.insertBefore(initialVfCss, initialDraft);
+workspaceSection.insertBefore(initialVfArch, initialDraft);
+for (const ch of tree.descendantsOf(initialVfCss)) {
+    workspaceSection.insertBefore(ch, initialVfArch);
+}
+for (const ch of tree.descendantsOf(initialVfArch)) {
+    workspaceSection.insertBefore(ch, initialDraft);
+}
 
 for (const [index, source] of profileChrome.essentials.entries()) {
     const slot = document.createElement("div");
@@ -822,6 +852,8 @@ function createVirtualBranchTab(id, title, colorName, childrenSpecs, { collapsed
     vTab.setAttribute("label", title);
     vTab.setAttribute(C.ATTR.virtualGroup, "true");
     vTab.setAttribute(C.ATTR.virtualGroupColor, colorHex);
+    vTab.setAttribute(C.ATTR.virtualFolderIcon, "colored");
+    vTab.style.setProperty("--tt-folder-color", colorHex);
     vTab.setAttribute("image", folderIconUri);
     vTab.closing = false;
     vTab.pinned = false;
@@ -830,6 +862,30 @@ function createVirtualBranchTab(id, title, colorName, childrenSpecs, { collapsed
     vTab.innerHTML = '<div class="tab-stack"><div class="tab-background"></div><div class="tab-content"><div class="tab-icon-stack"><img class="tab-icon-image" fadein="true"></div><div class="tab-label-container"><span class="tab-label tab-text"></span></div><button class="tab-close-button"></button></div></div>';
     vTab.iconImage = $(".tab-icon-image", vTab);
     vTab.iconImage.src = folderIconUri;
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const folderWrap = document.createElement("span");
+    folderWrap.className = "tt-folder-icon";
+    folderWrap.setAttribute("aria-hidden", "true");
+    const folderSvg = document.createElementNS(SVG_NS, "svg");
+    folderSvg.setAttribute("width", "16");
+    folderSvg.setAttribute("height", "16");
+    folderSvg.setAttribute("viewBox", "0 0 18 18");
+    const folderBack = document.createElementNS(SVG_NS, "path");
+    folderBack.setAttribute("class", "tt-folder-back");
+    folderBack.setAttribute(
+        "d",
+        "M6.075 2a2.75 2.75 0 0 1 2.096.969L9.47 4.5h4.28a2.75 2.75 0 0 1 2.75 2.75v5.5a2.75 2.75 0 0 1-2.75 2.75h-9.5a2.75 2.75 0 0 1-2.75-2.75v-8A2.75 2.75 0 0 1 4.25 2z"
+    );
+    const folderFront = document.createElementNS(SVG_NS, "rect");
+    folderFront.setAttribute("class", "tt-folder-front");
+    folderFront.setAttribute("x", "1.5");
+    folderFront.setAttribute("y", "5.75");
+    folderFront.setAttribute("width", "15");
+    folderFront.setAttribute("height", "9.75");
+    folderFront.setAttribute("rx", "2.75");
+    folderSvg.append(folderBack, folderFront);
+    folderWrap.append(folderSvg);
+    $(".tab-icon-stack", vTab).append(folderWrap);
     $(".tab-label", vTab).textContent = title;
     workspaceSection.append(vTab);
     tabs.set(id, vTab);
@@ -861,6 +917,15 @@ function finishAiOrganizeDemo() {
         tree.setParent(tab, null);
         tree.setCollapsedAttr(tab, false);
     }
+    for (const oldId of ["vf-css", "vf-arch"]) {
+        const oldVf = tabs.get(oldId);
+        if (oldVf) {
+            oldVf.remove();
+            tabs.delete(oldId);
+        }
+    }
+    if (!tabs.has("container-q")) addTab(entries.get("container-q"));
+    if (!tabs.has("arch-root")) addTab(entries.get("arch-root"));
     const perfRoot = createVirtualBranchTab(
         "ai-perf",
         DEMO_TEXT.virtualBranches.perf,

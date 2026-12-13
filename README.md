@@ -8,7 +8,7 @@
   <p><strong>将 Zen Browser 原生垂直标签栏升级为脉络分明的树状标签页，支持自动上下级归树、侧缘导航面板、AI 智能整理与 42 语言母语级本地化</strong></p>
 
   <p>
-    <a href="https://github.com/realSilasYang/AI-Tabs-Tree/commits/main"><img src="https://img.shields.io/badge/version-1.2.0-faad14?style=flat-square" alt="当前版本"></a>
+    <a href="https://github.com/realSilasYang/AI-Tabs-Tree/commits/main"><img src="https://img.shields.io/badge/version-1.2.1-faad14?style=flat-square" alt="当前版本"></a>
     <a href="./LICENSE"><img src="https://img.shields.io/github/license/realSilasYang/AI-Tabs-Tree?style=flat-square" alt="开源许可证"></a>
     <a href="https://zen-browser.app/"><img src="https://img.shields.io/badge/Zen%20Browser-%E5%9E%82%E7%9B%B4%E6%A0%87%E7%AD%BE%E6%A0%8F-1f1d23?style=flat-square" alt="Zen Browser 平台"></a>
     <a href="https://github.com/CosmoCreeper/Sine"><img src="https://img.shields.io/badge/Sine%20Mod-%E6%94%AF%E6%8C%81%E7%83%AD%E5%8D%B8%E8%BD%BD-3b82f6?style=flat-square" alt="Sine 模组支持"></a>
@@ -36,7 +36,7 @@
 
 <!-- tabs-tree-demo-video:start -->
 
-https://github.com/user-attachments/assets/ffee630f-b43b-4ecd-b338-3a0863e50b77
+https://github.com/user-attachments/assets/d6d5f438-093d-43e3-aa23-515e62c947be
 
 <!-- tabs-tree-demo-video:end -->
 

@@ -159,6 +159,7 @@ button { color: inherit; font: inherit; }
 .tab-icon-stack { display: grid; place-items: start; position: relative; flex: none; }
 .tab-icon-stack > * { grid-area: 1 / 1; }
 .tab-icon-image { width: 16px; height: 16px; margin-inline: 3.333px 9px; border-radius: 4px; }
+.tab-icon-stack > .tt-folder-icon { margin-inline: 3.333px 9px; }
 .tab-label-container { flex: 1; min-width: 0; overflow: hidden; }
 .tab-label { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tab-close-button { color: inherit; background: transparent; border: 0; border-radius: 7px; width: var(--size-item-medium); height: var(--size-item-medium); padding: 4px; flex: none; position: relative; }

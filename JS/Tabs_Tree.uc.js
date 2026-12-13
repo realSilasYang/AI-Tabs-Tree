@@ -360,7 +360,7 @@
                 doc.getElementById(id)?.remove?.();
             }
             for (const el of doc.querySelectorAll?.(
-                ".tt-twisty, .tt-count, .tt-status-dot, .tt-child-audio, .tt-guides"
+                ".tt-twisty, .tt-count, .tt-status-dot, .tt-child-audio, .tt-folder-icon, .tt-guides"
             ) || []) {
                 el.remove();
             }
@@ -1183,6 +1183,7 @@
         isOptEnabled,
         TAB_EVENTS,
         VIRTUAL_GROUP_ICON,
+        VIRTUAL_PAGE_VERSION,
         VIRTUAL_PAGE_FALLBACK_ICON,
         CHILD_PAGE_FALLBACK_ICON,
         TAB_DEPOSIT_INTENT_KEY,
@@ -1778,6 +1779,13 @@
             let safetyTimer = null;
             let rafId1 = null;
             let rafId2 = null;
+            let recheckRafId = null;
+            let readyPromisesSettled = false;
+            let startupScrollLocked = false;
+            let startupLockedTab = null;
+            let startupLockedWorkspaceId = "";
+            const lockedScrollTargets = new Map();
+            let startupScrollBtnState = null;
             let lastSavedJson = "";
             let hasRestoredInitialSnapshot = false;
             let tabSelectPatch = null;
@@ -2059,13 +2067,28 @@
                     disposed ||
                     this.#stopped ||
                     applyingScroll ||
-                    this.#restoringStartupScroll ||
                     !isOptEnabled("restoreScrollPosition", true)
                 ) {
                     return;
                 }
+                if (this.#restoringStartupScroll) {
+                    if (pendingTargets.size) {
+                        applyPending({ settleCompleted: false });
+                        if (readyPromisesSettled) {
+                            armQuietSettle(450);
+                        }
+                    }
+                    return;
+                }
+                if (startupScrollLocked && lockedScrollTargets.size) {
+                    applyLockedTargets();
+                    return;
+                }
                 captureLiveScrollPositions();
                 schedulePersist(160);
+                if (startupScrollBtnState) {
+                    syncStartupScrollToTabButton({ allowCreate: false });
+                }
             };
 
             const syncScrollerListeners = () => {
@@ -2178,6 +2201,265 @@
                     window.cancelAnimationFrame?.(rafId2);
                     rafId2 = null;
                 }
+                if (recheckRafId !== null) {
+                    window.cancelAnimationFrame?.(recheckRafId);
+                    recheckRafId = null;
+                }
+            };
+
+            const armQuietSettle = (delayMs = 650) => {
+                if (disposed || this.#stopped || !this.#restoringStartupScroll) {
+                    return;
+                }
+                if (settleTimer !== null) {
+                    clearTimeout(settleTimer);
+                }
+                settleTimer = setTimeout(() => {
+                    settleTimer = null;
+                    if (!disposed && !this.#stopped && this.#restoringStartupScroll) {
+                        finishStartupRestore(false);
+                    }
+                }, delayMs);
+            };
+
+            const scheduleScrollSnapBack = () => {
+                if (
+                    disposed ||
+                    this.#stopped ||
+                    !pendingTargets.size ||
+                    !isOptEnabled("restoreScrollPosition", true)
+                ) {
+                    return;
+                }
+                applyPending({ settleCompleted: false });
+                if (typeof window.requestAnimationFrame === "function" && recheckRafId === null) {
+                    recheckRafId = window.requestAnimationFrame(() => {
+                        recheckRafId = null;
+                        if (
+                            !disposed &&
+                            !this.#stopped &&
+                            this.#restoringStartupScroll &&
+                            pendingTargets.size &&
+                            isOptEnabled("restoreScrollPosition", true)
+                        ) {
+                            applyPending({ settleCompleted: false });
+                        }
+                    });
+                }
+            };
+
+            const applyLockedTargets = () => {
+                if (
+                    disposed ||
+                    this.#stopped ||
+                    !startupScrollLocked ||
+                    !lockedScrollTargets.size ||
+                    !isOptEnabled("restoreScrollPosition", true)
+                ) {
+                    return;
+                }
+                applyingScroll = true;
+                try {
+                    for (const { key, arrow, scroller, isActive } of collectScrollEntries()) {
+                        if (!isActive || !scroller || (!scroller.isConnected && !arrow?.isConnected)) {
+                            continue;
+                        }
+                        const targetTop = lockedScrollTargets.has(key)
+                            ? lockedScrollTargets.get(key)
+                            : key !== "__wrapper__" && lockedScrollTargets.has("__default__")
+                              ? lockedScrollTargets.get("__default__")
+                              : undefined;
+                        if (targetTop === undefined) {
+                            continue;
+                        }
+                        const clientH = Number(scroller.clientHeight) || 0;
+                        const scrollH = Number(scroller.scrollHeight) || 0;
+                        if (clientH <= 0 && scrollH <= 0) {
+                            continue;
+                        }
+                        const maxScroll = Math.max(0, scrollH - clientH);
+                        const desired = Math.min(Math.max(0, targetTop), maxScroll);
+                        if (Math.abs((Number(scroller.scrollTop) || 0) - desired) > 0.5) {
+                            scroller.scrollTop = desired;
+                        }
+                    }
+                } finally {
+                    applyingScroll = false;
+                }
+            };
+
+            const unlockStartupScroll = ({ hideButton = false } = {}) => {
+                if (startupScrollLocked) {
+                    startupScrollLocked = false;
+                    startupLockedTab = null;
+                    startupLockedWorkspaceId = "";
+                    lockedScrollTargets.clear();
+                }
+                if (hideButton) {
+                    clearStartupScrollBtn(true);
+                }
+            };
+
+            const onStartupScrollBtnClick = () => {
+                unlockStartupScroll({ hideButton: true });
+            };
+
+            const clearStartupScrollBtn = (hide = true) => {
+                if (!startupScrollBtnState) {
+                    return;
+                }
+                const { button, animRaf1, animRaf2 } = startupScrollBtnState;
+                startupScrollBtnState = null;
+                if (animRaf1 !== null && animRaf1 !== undefined) {
+                    window.cancelAnimationFrame?.(animRaf1);
+                }
+                if (animRaf2 !== null && animRaf2 !== undefined) {
+                    window.cancelAnimationFrame?.(animRaf2);
+                }
+                try {
+                    button?.removeEventListener?.("click", onStartupScrollBtnClick, true);
+                } catch (_) {}
+                if (button?.isConnected) {
+                    button.style?.removeProperty?.("opacity");
+                    if (hide) {
+                        button.hidden = true;
+                    }
+                }
+            };
+
+            const syncStartupScrollToTabButton = ({ allowCreate = false } = {}) => {
+                if (disposed || this.#stopped || this.#restoringStartupScroll) {
+                    return;
+                }
+                let showPref = true;
+                try {
+                    showPref = Services.prefs.getBoolPref("zen.view.show-scroll-to-selected-tab", true);
+                } catch (_) {}
+                if (!showPref) {
+                    clearStartupScrollBtn(true);
+                    return;
+                }
+                const wsEl =
+                    window.gZenWorkspaces?.activeWorkspaceElement ||
+                    document.querySelector?.("zen-workspace[active]");
+                if (!wsEl || !wsEl.active || !wsEl.overflows || wsEl._showScrollToSelectedTab === false) {
+                    clearStartupScrollBtn(true);
+                    return;
+                }
+                const button = wsEl.querySelector?.(".zen-workspace-scroll-to-tab");
+                const scrollbox = wsEl.scrollbox;
+                const selected = gBrowser?.selectedTab;
+                const owner = window.gZenGlanceManager?.getTabOrGlanceParent?.(selected) || selected;
+                if (
+                    !button ||
+                    !scrollbox ||
+                    !owner ||
+                    owner.hidden ||
+                    owner.getAttribute?.("zen-workspace-id") !== wsEl.id ||
+                    (typeof scrollbox._canScrollToElement === "function" &&
+                        !scrollbox._canScrollToElement(owner))
+                ) {
+                    clearStartupScrollBtn(true);
+                    return;
+                }
+                const portRect =
+                    scrollbox.scrollClientRect || scrollbox.scrollbox?.getBoundingClientRect?.();
+                const tabRect = owner.getBoundingClientRect?.();
+                const spaceRect =
+                    window.windowUtils?.getBoundsWithoutFlushing?.(wsEl) ||
+                    wsEl.getBoundingClientRect?.();
+                if (
+                    !portRect ||
+                    !tabRect ||
+                    !spaceRect ||
+                    portRect.height <= 0 ||
+                    tabRect.height <= 0
+                ) {
+                    return;
+                }
+                const isIntersecting =
+                    tabRect.bottom > portRect.top + 1 && tabRect.top < portRect.bottom - 1;
+                if (isIntersecting) {
+                    clearStartupScrollBtn(true);
+                    return;
+                }
+                if (!startupScrollBtnState && !allowCreate) {
+                    return;
+                }
+                if (
+                    startupScrollBtnState &&
+                    (startupScrollBtnState.tab !== owner || startupScrollBtnState.button !== button)
+                ) {
+                    clearStartupScrollBtn(true);
+                    if (!allowCreate) {
+                        return;
+                    }
+                }
+                const direction = tabRect.bottom <= portRect.top + 1 ? "up" : "down";
+                button.style.setProperty(
+                    "--zen-scroll-to-tab-top",
+                    `${Math.round(portRect.top - spaceRect.top)}px`
+                );
+                button.style.setProperty(
+                    "--zen-scroll-to-tab-bottom",
+                    `${Math.round(spaceRect.bottom - portRect.bottom)}px`
+                );
+                const iconEl = button.querySelector?.(".zen-workspace-scroll-to-tab-icon");
+                if (iconEl) {
+                    try {
+                        iconEl.src = gBrowser.getIcon?.(owner) ?? "";
+                    } catch (_) {}
+                }
+                button.setAttribute("direction", direction);
+                const wasHidden = button.hidden;
+                const reduceMotion =
+                    Boolean(window.gReduceMotion) ||
+                    Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+                if (!startupScrollBtnState) {
+                    startupScrollBtnState = {
+                        wsEl,
+                        button,
+                        tab: owner,
+                        animRaf1: null,
+                        animRaf2: null,
+                    };
+                    button.addEventListener?.("click", onStartupScrollBtnClick, true);
+                }
+                if (wasHidden && !reduceMotion && typeof button.animate === "function" && typeof window.requestAnimationFrame === "function") {
+                    button.style.opacity = "0";
+                    button.hidden = false;
+                    const stateRef = startupScrollBtnState;
+                    const fromY = direction === "up" ? -10 : 10;
+                    stateRef.animRaf1 = window.requestAnimationFrame(() => {
+                        if (startupScrollBtnState !== stateRef || disposed || this.#stopped) {
+                            return;
+                        }
+                        stateRef.animRaf1 = null;
+                        stateRef.animRaf2 = window.requestAnimationFrame(() => {
+                            if (startupScrollBtnState !== stateRef || disposed || this.#stopped) {
+                                return;
+                            }
+                            stateRef.animRaf2 = null;
+                            button.style.removeProperty("opacity");
+                            try {
+                                button.animate(
+                                    [
+                                        { transform: `translateY(${fromY}px) scale(0.5)`, opacity: 0 },
+                                        { transform: "translateY(0px) scale(1)", opacity: 1 },
+                                    ],
+                                    {
+                                        duration: 260,
+                                        easing: "cubic-bezier(0.22, 1.35, 0.36, 1)",
+                                        fill: "backwards",
+                                    }
+                                );
+                            } catch (_) {}
+                        });
+                    });
+                } else {
+                    button.style.removeProperty("opacity");
+                    button.hidden = false;
+                }
             };
 
             const finishStartupRestore = (abortedByUser = false) => {
@@ -2194,8 +2476,26 @@
                             pendingTargets.delete("__default__");
                         }
                     }
+                    unlockStartupScroll({ hideButton: false });
                 }
                 this.#restoringStartupScroll = false;
+                if (!abortedByUser) {
+                    lockedScrollTargets.clear();
+                    for (const { key, isActive } of collectScrollEntries()) {
+                        if (isActive && lastLiveScroll.has(key)) {
+                            lockedScrollTargets.set(key, lastLiveScroll.get(key));
+                        }
+                    }
+                    if (lockedScrollTargets.size) {
+                        startupScrollLocked = true;
+                        startupLockedTab = gBrowser?.selectedTab || null;
+                        startupLockedWorkspaceId =
+                            window.gZenWorkspaces?.activeWorkspace ||
+                            window.gZenWorkspaces?.activeWorkspaceElement?.id ||
+                            "";
+                    }
+                    syncStartupScrollToTabButton({ allowCreate: true });
+                }
                 schedulePersist(80);
             };
 
@@ -2218,11 +2518,19 @@
                 }
                 if (this.#restoringStartupScroll) {
                     finishStartupRestore(true);
-                } else if (pendingTargets.size) {
-                    for (const { key, isActive } of collectScrollEntries()) {
-                        if (isActive) {
-                            pendingTargets.delete(key);
-                            pendingTargets.delete("__default__");
+                } else {
+                    if (startupScrollLocked) {
+                        const clickedScrollBtn = Boolean(
+                            event?.target?.closest?.(".zen-workspace-scroll-to-tab")
+                        );
+                        unlockStartupScroll({ hideButton: clickedScrollBtn });
+                    }
+                    if (pendingTargets.size) {
+                        for (const { key, isActive } of collectScrollEntries()) {
+                            if (isActive) {
+                                pendingTargets.delete(key);
+                                pendingTargets.delete("__default__");
+                            }
                         }
                     }
                 }
@@ -2253,7 +2561,53 @@
                     }
                 }
                 if (pendingTargets.size) {
-                    applyPending({ settleCompleted: false });
+                    scheduleScrollSnapBack();
+                } else if (startupScrollLocked) {
+                    const curWsId =
+                        window.gZenWorkspaces?.activeWorkspace ||
+                        window.gZenWorkspaces?.activeWorkspaceElement?.id ||
+                        "";
+                    if (startupLockedWorkspaceId && curWsId && curWsId !== startupLockedWorkspaceId) {
+                        unlockStartupScroll({ hideButton: true });
+                    } else {
+                        applyLockedTargets();
+                        syncStartupScrollToTabButton({ allowCreate: true });
+                    }
+                }
+                if (this.#restoringStartupScroll && readyPromisesSettled) {
+                    armQuietSettle(450);
+                }
+            };
+
+            const onStartupTabRestoreEvent = (event) => {
+                if (disposed || this.#stopped) {
+                    return;
+                }
+                if (!this.#restoringStartupScroll) {
+                    if (event?.type === "TabSelect") {
+                        if (startupScrollLocked && gBrowser?.selectedTab !== startupLockedTab) {
+                            unlockStartupScroll({ hideButton: true });
+                        } else if (startupScrollLocked) {
+                            applyLockedTargets();
+                            syncStartupScrollToTabButton({ allowCreate: true });
+                        } else if (startupScrollBtnState) {
+                            clearStartupScrollBtn(true);
+                        }
+                    } else if (startupScrollLocked) {
+                        applyLockedTargets();
+                        syncStartupScrollToTabButton({ allowCreate: true });
+                    }
+                    return;
+                }
+                if (!isOptEnabled("restoreScrollPosition", true)) {
+                    return;
+                }
+                syncScrollerListeners();
+                if (pendingTargets.size) {
+                    scheduleScrollSnapBack();
+                }
+                if (readyPromisesSettled) {
+                    armQuietSettle(450);
                 }
             };
 
@@ -2281,11 +2635,20 @@
                             if (
                                 !self.#stopped &&
                                 !disposed &&
-                                self.#restoringStartupScroll &&
                                 isOptEnabled("restoreScrollPosition", true)
                             ) {
-                                applyPending({ settleCompleted: false });
-                                return;
+                                if (self.#restoringStartupScroll) {
+                                    scheduleScrollSnapBack();
+                                    if (readyPromisesSettled) {
+                                        armQuietSettle(450);
+                                    }
+                                    return;
+                                }
+                                if (startupScrollLocked && gBrowser?.selectedTab === startupLockedTab) {
+                                    applyLockedTargets();
+                                    syncStartupScrollToTabButton({ allowCreate: true });
+                                    return;
+                                }
                             }
                             return orig.apply(this, args);
                         }
@@ -2297,6 +2660,10 @@
                 capture: true,
                 passive: true,
             });
+            tabContainer?.addEventListener?.("pointerdown", onTabStripUserInteract, {
+                capture: true,
+                passive: true,
+            });
             tabContainer?.addEventListener?.("mousedown", onTabStripUserInteract, true);
             tabContainer?.addEventListener?.("touchstart", onTabStripUserInteract, {
                 capture: true,
@@ -2304,6 +2671,8 @@
             });
             tabContainer?.addEventListener?.("keydown", onTabStripUserInteract, true);
             tabContainer?.addEventListener?.("overflow", onStartupLayoutEvent, true);
+            tabContainer?.addEventListener?.("TabSelect", onStartupTabRestoreEvent, true);
+            tabContainer?.addEventListener?.("SSTabRestored", onStartupTabRestoreEvent, true);
             window.addEventListener?.("SSWindowStateReady", onStartupLayoutEvent);
             window.addEventListener?.("SSWindowRestored", onStartupLayoutEvent);
             window.addEventListener?.("ZenWorkspaceAttached", onStartupLayoutEvent);
@@ -2342,30 +2711,27 @@
                         if (!disposed && !this.#stopped && this.#restoringStartupScroll) {
                             finishStartupRestore(false);
                         }
-                    }, 2200);
+                    }, 8000);
 
                     const readyPromises = [
                         window.gZenStartup?.promiseInitialized,
                         window.gZenWorkspaces?.promiseInitialized,
+                        SessionStore?.promiseAllWindowsRestored,
                     ].filter((p) => p && typeof p.then === "function");
 
                     Promise.allSettled(readyPromises).then(() => {
                         if (disposed || this.#stopped || !this.#restoringStartupScroll) {
                             return;
                         }
+                        readyPromisesSettled = true;
                         syncScrollerListeners();
-                        applyPending({ settleCompleted: false });
+                        scheduleScrollSnapBack();
                         const scheduleFinalSettle = () => {
                             if (disposed || this.#stopped || !this.#restoringStartupScroll) {
                                 return;
                             }
-                            applyPending({ settleCompleted: false });
-                            settleTimer = setTimeout(() => {
-                                settleTimer = null;
-                                if (!disposed && !this.#stopped && this.#restoringStartupScroll) {
-                                    finishStartupRestore(false);
-                                }
-                            }, 90);
+                            scheduleScrollSnapBack();
+                            armQuietSettle(450);
                         };
                         if (typeof window.requestAnimationFrame === "function") {
                             rafId2 = window.requestAnimationFrame(() => {
@@ -2423,6 +2789,7 @@
                     }
                     disposed = true;
                     self.#restoringStartupScroll = false;
+                    unlockStartupScroll({ hideButton: true });
                     clearStartupTimers();
                     clearPersistTimer();
                     try {
@@ -2436,10 +2803,13 @@
                     }
                     hookedScrollers.clear();
                     tabContainer?.removeEventListener?.("wheel", onTabStripUserInteract, true);
+                    tabContainer?.removeEventListener?.("pointerdown", onTabStripUserInteract, true);
                     tabContainer?.removeEventListener?.("mousedown", onTabStripUserInteract, true);
                     tabContainer?.removeEventListener?.("touchstart", onTabStripUserInteract, true);
                     tabContainer?.removeEventListener?.("keydown", onTabStripUserInteract, true);
                     tabContainer?.removeEventListener?.("overflow", onStartupLayoutEvent, true);
+                    tabContainer?.removeEventListener?.("TabSelect", onStartupTabRestoreEvent, true);
+                    tabContainer?.removeEventListener?.("SSTabRestored", onStartupTabRestoreEvent, true);
                     window.removeEventListener?.("SSWindowStateReady", onStartupLayoutEvent);
                     window.removeEventListener?.("SSWindowRestored", onStartupLayoutEvent);
                     window.removeEventListener?.("ZenWorkspaceAttached", onStartupLayoutEvent);
@@ -2722,6 +3092,12 @@
                             meta.sourceTitle = i18n.formatManualCardTitle(name);
                             meta.autoTitle =
                                 name || i18n.strings.manualFolder?.defaultName || i18n.strings.virtualGroup;
+                        } else if (meta.sourceKey?.startsWith("td:")) {
+                            const name = meta.groupName || meta.groupTitle;
+                            if (!meta.sourceTitle && name) {
+                                meta.sourceTitle = name;
+                            }
+                            meta.autoTitle = name || i18n.strings.virtualGroup;
                         } else {
                             const rawSrc =
                                 meta.groupName ||
@@ -3985,6 +4361,16 @@
                 tab.removeAttribute("discarded-skip-on-close");
             }
 
+            const currentVersionEncoded = encodeURIComponent(
+                `data-tt-virtual-group="${VIRTUAL_PAGE_VERSION}"`
+            );
+            const currentVersionRaw = `data-tt-virtual-group="${VIRTUAL_PAGE_VERSION}"`;
+            const isOutdatedVirtualUri = (spec) =>
+                typeof spec === "string" &&
+                spec.startsWith("data:text/html") &&
+                !spec.includes(currentVersionEncoded) &&
+                !spec.includes(currentVersionRaw);
+
             const loadVirtualFallbackPageIfNeeded = () => {
                 if (this.#stopped || !this.#isProtectedVirtualTab(tab) || !tab.isConnected) {
                     return;
@@ -3993,7 +4379,8 @@
                 const curSpec = browser?.currentURI?.spec || "";
                 const stillUnloaded =
                     tab.hasAttribute("pending") ||
-                    (!tab.hasAttribute("busy") && (!curSpec || curSpec === "about:blank"));
+                    (!tab.hasAttribute("busy") &&
+                        (!curSpec || curSpec === "about:blank" || isOutdatedVirtualUri(curSpec)));
                 if (!stillUnloaded) {
                     return;
                 }
@@ -4058,11 +4445,12 @@
                 if (tab.hasAttribute("discarded-skip-on-close")) {
                     tab.removeAttribute("discarded-skip-on-close");
                 }
+                const curSpec = tab.linkedBrowser?.currentURI?.spec || "";
                 if (
                     tab.linkedPanel &&
                     (tab.hasAttribute("pending") ||
                         (!tab.hasAttribute("busy") &&
-                            (tab.linkedBrowser?.currentURI?.spec || "") === "about:blank"))
+                            (!curSpec || curSpec === "about:blank" || isOutdatedVirtualUri(curSpec))))
                 ) {
                     const schedule =
                         window.queueMicrotask ||
@@ -5321,7 +5709,8 @@
             const sourceKey = state?.virtualSourceKey || tab.getAttribute(ATTR.virtualSourceKey) || "";
             const isAiGroup = sourceKey.startsWith("ai:");
             const isManualGroup = sourceKey.startsWith("manual:");
-            const isNamedFolder = isAiGroup || isManualGroup;
+            const isTdGroup = sourceKey.startsWith("td:");
+            const isNamedFolder = isAiGroup || isManualGroup || isTdGroup;
             const groupColor = resolveGroupColorHex(
                 state?.virtualGroupColor || tab.getAttribute(ATTR.virtualGroupColor) || ""
             );
@@ -5352,14 +5741,15 @@
                     inferredSourceTitle ||
                     prettySourceHost(sourceUrl) ||
                     i18n.strings.sourceTab;
-            const autoTitle = isAiGroup
-                ? groupName || i18n.strings.virtualGroup
-                : isManualGroup
-                  ? groupName || i18n.strings.manualFolder?.defaultName || i18n.strings.virtualGroup
-                  : i18n.formatVirtualTitle(sourceKey ? groupName : inferredSourceTitle);
+            const autoTitle =
+                isAiGroup || isTdGroup
+                    ? groupName || i18n.strings.virtualGroup
+                    : isManualGroup
+                      ? groupName || i18n.strings.manualFolder?.defaultName || i18n.strings.virtualGroup
+                      : i18n.formatVirtualTitle(sourceKey ? groupName : inferredSourceTitle);
             const customTitle = isManualGroup
                 ? state?.virtualCustomTitle || tab.zenStaticLabel || groupName || autoTitle
-                : isAiGroup
+                : isAiGroup || isTdGroup
                   ? state?.virtualCustomTitle ||
                     (tab.zenStaticLabel && tab.zenStaticLabel !== autoTitle ? tab.zenStaticLabel : "")
                   : state?.virtualCustomTitle ||
@@ -5371,8 +5761,13 @@
                           ? rawLabel
                           : "");
             const groupTitle = customTitle || autoTitle;
-            const customIcon =
+            const rawCustomIcon =
                 typeof state?.virtualCustomIcon === "string" ? state.virtualCustomIcon.trim() : "";
+            const isAutoFolderCustom =
+                rawCustomIcon === VIRTUAL_GROUP_ICON ||
+                ((isAiGroup || isManualGroup || isTdGroup) &&
+                    rawCustomIcon.startsWith("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABIAAAAS"));
+            const customIcon = isAutoFolderCustom ? "" : rawCustomIcon;
             const icons = this.#resolveSyncIcons(openerEl, tab, state?.virtualIcon || "");
             if (customIcon) {
                 icons.tabIcon = customIcon;
@@ -5489,7 +5884,10 @@
                 } else {
                     meta.customTitle = "";
                     meta.groupTitle =
-                        meta.autoTitle || i18n.formatVirtualTitle(meta.sourceTitle);
+                        meta.autoTitle ||
+                        (meta.sourceKey?.startsWith("td:")
+                            ? meta.groupName || meta.sourceTitle || i18n.strings.virtualGroup
+                            : i18n.formatVirtualTitle(meta.sourceTitle));
                     if (meta.sourceKey?.startsWith("ai:")) {
                         meta.sourceTitle = i18n.formatAiCardTitle(meta.groupTitle);
                     }
@@ -5610,7 +6008,22 @@
                 typeof explicitIconArg === "string" &&
                 explicitIconArg.trim() !== "" &&
                 explicitIconArg.trim() === staticIcon;
+            const isColoredFolderSource = Boolean(
+                meta.sourceKey?.startsWith("td:") ||
+                    meta.sourceKey?.startsWith("ai:") ||
+                    meta.sourceKey?.startsWith("manual:")
+            );
+            const isAutoFolderStatic =
+                staticIcon === VIRTUAL_GROUP_ICON ||
+                (isColoredFolderSource &&
+                    staticIcon.startsWith("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABIAAAAS"));
             if (staticIcon) {
+                if (isAutoFolderStatic && !(pickerOpen && explicitChosen)) {
+                    if (meta.customIcon && meta.customIcon === staticIcon) {
+                        this.#clearVirtualCustomIcon(tab);
+                    }
+                    return;
+                }
                 if (meta.customIcon) {
                     if (staticIcon !== meta.customIcon) {
                         this.#setVirtualCustomIcon(tab, staticIcon);
@@ -5710,6 +6123,63 @@
             tab.removeAttribute?.(ATTR.virtualSourceKey);
             tab.removeAttribute?.(ATTR.virtualGroupColor);
             tab.removeAttribute?.(ATTR.virtualFallbackIcon);
+            tab.removeAttribute?.(ATTR.virtualFolderIcon);
+            tab.style?.removeProperty?.("--tt-folder-color");
+            tab.querySelector?.(".tt-folder-icon")?.remove?.();
+        }
+
+        #syncVirtualFolderIconOverlay(tab, { useAnimatedFolder = false, folderColor = "" } = {}) {
+            if (!tab) {
+                return;
+            }
+            if (!useAnimatedFolder) {
+                tab.removeAttribute?.(ATTR.virtualFolderIcon);
+                tab.style?.removeProperty?.("--tt-folder-color");
+                tab.querySelector?.(".tt-folder-icon")?.remove?.();
+                return;
+            }
+            const mode = folderColor ? "colored" : "mono";
+            setAttr(tab, ATTR.virtualFolderIcon, mode);
+            if (folderColor) {
+                if (tab.style?.getPropertyValue?.("--tt-folder-color") !== folderColor) {
+                    tab.style?.setProperty?.("--tt-folder-color", folderColor);
+                }
+            } else {
+                tab.style?.removeProperty?.("--tt-folder-color");
+            }
+            const stack = tab.querySelector?.(".tab-icon-stack");
+            if (!stack || stack.querySelector?.(".tt-folder-icon")) {
+                return;
+            }
+            const SVG_NS = "http://www.w3.org/2000/svg";
+            const wrap = document.createElement("span");
+            wrap.className = "tt-folder-icon";
+            wrap.setAttribute("aria-hidden", "true");
+            const svg = document.createElementNS(SVG_NS, "svg");
+            svg.setAttribute("width", "16");
+            svg.setAttribute("height", "16");
+            svg.setAttribute("viewBox", "0 0 18 18");
+            const back = document.createElementNS(SVG_NS, "path");
+            back.setAttribute("class", "tt-folder-back");
+            back.setAttribute(
+                "d",
+                "M6.075 2a2.75 2.75 0 0 1 2.096.969L9.47 4.5h4.28a2.75 2.75 0 0 1 2.75 2.75v5.5a2.75 2.75 0 0 1-2.75 2.75h-9.5a2.75 2.75 0 0 1-2.75-2.75v-8A2.75 2.75 0 0 1 4.25 2z"
+            );
+            const front = document.createElementNS(SVG_NS, "rect");
+            front.setAttribute("class", "tt-folder-front");
+            front.setAttribute("x", "1.5");
+            front.setAttribute("y", "5.75");
+            front.setAttribute("width", "15");
+            front.setAttribute("height", "9.75");
+            front.setAttribute("rx", "2.75");
+            svg.append(back, front);
+            wrap.appendChild(svg);
+            const twisty = stack.querySelector?.(".tt-twisty");
+            if (twisty && twisty.parentNode === stack) {
+                stack.insertBefore(wrap, twisty);
+            } else {
+                stack.appendChild(wrap);
+            }
         }
 
         /** 将内存中的虚拟分组标题与图标同步写入 XUL 标签元素（title/image/mIconURL/.tab-icon-image）。 */
@@ -5756,6 +6226,29 @@
                 } catch (_) {}
 
                 tab.toggleAttribute(ATTR.virtualFallbackIcon, isFallback);
+                const isColoredFolderSource = Boolean(
+                    meta?.sourceKey?.startsWith("td:") ||
+                        meta?.sourceKey?.startsWith("ai:") ||
+                        meta?.sourceKey?.startsWith("manual:")
+                );
+                const isAutoFolderCustom =
+                    hasCustomIcon &&
+                    (meta.customIcon === VIRTUAL_GROUP_ICON ||
+                        (isColoredFolderSource &&
+                            meta.customIcon.startsWith("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABIAAAAS")));
+                const hasRealCustomIcon = hasCustomIcon && !isAutoFolderCustom;
+                const folderColor = !hasRealCustomIcon
+                    ? resolveGroupColorHex(
+                          meta?.renderedFolderColor ||
+                              (isColoredFolderSource
+                                  ? meta?.groupColor || tab.getAttribute(ATTR.virtualGroupColor) || ""
+                                  : "")
+                      )
+                    : "";
+                this.#syncVirtualFolderIconOverlay(tab, {
+                    useAnimatedFolder: !hasRealCustomIcon && (isFallback || isColoredFolderSource || Boolean(folderColor)),
+                    folderColor,
+                });
                 tab._ttAutoStaticIcon = hasCustomIcon ? "" : finalIcon;
                 tab.zenStaticIcon = finalIcon;
                 try {
@@ -5829,6 +6322,31 @@
                 tab.getAttribute("label") !== meta.groupTitle;
             if (needRepair) {
                 this.#applyVirtualGroupVisuals(tab, meta);
+            } else {
+                const isFallbackIcon = !hasCustomIcon && expectedTabIcon === VIRTUAL_GROUP_ICON;
+                const isColoredFolderSource = Boolean(
+                    meta?.sourceKey?.startsWith("td:") ||
+                        meta?.sourceKey?.startsWith("ai:") ||
+                        meta?.sourceKey?.startsWith("manual:")
+                );
+                const isAutoFolderCustom =
+                    hasCustomIcon &&
+                    (meta.customIcon === VIRTUAL_GROUP_ICON ||
+                        (isColoredFolderSource &&
+                            meta.customIcon.startsWith("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABIAAAAS")));
+                const hasRealCustomIcon = hasCustomIcon && !isAutoFolderCustom;
+                const folderColor = !hasRealCustomIcon
+                    ? resolveGroupColorHex(
+                          meta?.renderedFolderColor ||
+                              (isColoredFolderSource
+                                  ? meta?.groupColor || tab.getAttribute(ATTR.virtualGroupColor) || ""
+                                  : "")
+                      )
+                    : "";
+                this.#syncVirtualFolderIconOverlay(tab, {
+                    useAnimatedFolder: !hasRealCustomIcon && (isFallbackIcon || isColoredFolderSource || Boolean(folderColor)),
+                    folderColor,
+                });
             }
             if (withDelayedCheck) {
                 const prevTimer = this.#virtualRepairTimers.get(tab);
@@ -8061,7 +8579,7 @@
         #createSourceGroupVirtualTab(tdInfo, anchorNode, section, opener = null) {
             const vg = tdInfo.virtualGroup;
             const groupName = vg?.name || tdInfo.groupName || tdInfo.tagName || tdInfo.sourceTitle || "标签组";
-            const groupTitle = vg?.name ? groupName : i18n.formatVirtualTitle(groupName);
+            const groupTitle = groupName;
             const sourceUrl = vg?.sourceUrl || tdInfo.sourceUrl || this.#extractOpenerUrl(opener) || "";
             const groupColor = resolveGroupColorHex(vg?.color || tdInfo.groupColor);
             const cardSourceTitle = vg
@@ -12357,7 +12875,7 @@
                 return;
             }
             for (const badge of el.querySelectorAll?.(
-                ".tt-twisty, .tt-count, .tt-status-dot, .tt-child-audio, .tt-guides"
+                ".tt-twisty, .tt-count, .tt-status-dot, .tt-child-audio, .tt-folder-icon, .tt-guides"
             ) || []) {
                 badge.remove();
             }

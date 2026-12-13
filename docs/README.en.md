@@ -8,7 +8,7 @@
   <p><strong>Turn Zen Browser's vertical sidebar into a clean, collapsible tab tree with auto-nesting, an outer-edge navigator, AI organization, and native 42-language localization</strong></p>
 
   <p>
-    <a href="https://github.com/realSilasYang/AI-Tabs-Tree/commits/main"><img src="https://img.shields.io/badge/version-1.2.0-faad14?style=flat-square" alt="Latest version"></a>
+    <a href="https://github.com/realSilasYang/AI-Tabs-Tree/commits/main"><img src="https://img.shields.io/badge/version-1.2.1-faad14?style=flat-square" alt="Latest version"></a>
     <a href="../LICENSE"><img src="https://img.shields.io/github/license/realSilasYang/AI-Tabs-Tree?style=flat-square" alt="License"></a>
     <a href="https://zen-browser.app/"><img src="https://img.shields.io/badge/Zen%20Browser-Vertical%20Tabs-1f1d23?style=flat-square" alt="Zen Browser platform"></a>
     <a href="https://github.com/CosmoCreeper/Sine"><img src="https://img.shields.io/badge/Sine%20Mod-Hot--Unload%20Ready-3b82f6?style=flat-square" alt="Sine Mod support"></a>
@@ -36,7 +36,7 @@ The vertical tab strip displays multi-level collapsible branches with per-tree g
 
 <!-- tabs-tree-demo-video:start -->
 
-https://github.com/user-attachments/assets/8065d12c-9c80-4d3a-b295-b46141b08871
+https://github.com/user-attachments/assets/43493c01-cb5d-4b98-a06b-059c7d1fca67
 
 <!-- tabs-tree-demo-video:end -->
 

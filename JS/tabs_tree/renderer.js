@@ -404,7 +404,7 @@
                 this.#removeDecorations(el);
             }
             for (const el of document.querySelectorAll(
-                ".tt-twisty, .tt-count, .tt-status-dot, .tt-child-audio, .tt-guides"
+                ".tt-twisty, .tt-count, .tt-status-dot, .tt-child-audio, .tt-folder-icon, .tt-guides"
             )) {
                 el.remove();
             }
