@@ -1333,6 +1333,8 @@
         #flushGeneration = 0;
         #statusRefreshQueued = false;
         #twistyHoverTab = null;
+        #collapsedTabHoverEl = null;
+        #collapsedCountPress = null;
         #parentNavigator = null;
         #tabHistory = null;
         #treeMenu = null;
@@ -1617,6 +1619,7 @@
                 window.addEventListener(type, this);
             }
             window.addEventListener("mousedown", this, true);
+            window.addEventListener("mouseup", this, true);
             window.addEventListener("click", this, true);
             window.addEventListener("dblclick", this, true);
             window.addEventListener("contextmenu", this, true);
@@ -1652,8 +1655,18 @@
                     ],
                 });
             } catch (_) {}
-            const onWindowBlurHidePreview = () => this.#hideSidebarTreePreview({ immediate: true });
-            const onTabStripWheelHidePreview = () => this.#hideSidebarTreePreview({ immediate: true });
+            const onWindowBlurHidePreview = () => {
+                this.#collapsedCountPress = null;
+                this.#setTwistyHover(null);
+                this.#setCollapsedTabHover(null);
+                this.#hideSidebarTreePreview({ immediate: true });
+            };
+            const onTabStripWheelHidePreview = () => {
+                this.#collapsedCountPress = null;
+                this.#setTwistyHover(null);
+                this.#setCollapsedTabHover(null);
+                this.#hideSidebarTreePreview({ immediate: true });
+            };
             window.addEventListener("blur", onWindowBlurHidePreview);
             gBrowser.tabContainer?.addEventListener?.("wheel", onTabStripWheelHidePreview, { passive: true });
             this.#cleanups.push(
@@ -1676,13 +1689,16 @@
                         window.removeEventListener(type, this);
                     }
                     window.removeEventListener("mousedown", this, true);
+                    window.removeEventListener("mouseup", this, true);
                     window.removeEventListener("click", this, true);
                     window.removeEventListener("dblclick", this, true);
                     window.removeEventListener("contextmenu", this, true);
                     window.removeEventListener("mouseover", this, true);
                     window.removeEventListener("mousemove", this, true);
                     window.removeEventListener("mouseout", this, true);
+                    this.#collapsedCountPress = null;
                     this.#setTwistyHover(null);
+                    this.#setCollapsedTabHover(null);
                     this.#setHoverExpandTarget(null);
                     clearTimeout(this.#deferredHoverRestoreTimer);
                     this.#deferredHoverRestoreTimer = null;
@@ -5108,12 +5124,14 @@
                     if (this.#hoverPreviewRootEl?.contains(target)) {
                         this.#clearHoverPreviewTimers();
                         this.#setTwistyHover(null);
+                        this.#setCollapsedTabHover(null);
                         this.#setHoverExpandTarget(null);
                         break;
                     }
                     if (this.#parentNavigator?.move(event)) {
                         this.#hideSidebarTreePreview({ immediate: true });
                         this.#setTwistyHover(null);
+                        this.#setCollapsedTabHover(null);
                         this.#setHoverExpandTarget(null);
                         if (this.tree.hoverExpanded.size) {
                             if (document.documentElement.hasAttribute("tt-nav-open")) {
@@ -5129,19 +5147,52 @@
                         }
                         break;
                     }
-                    this.#setTwistyHover(isSidebarExpanded() ? this.#expandedTwistyTab(event) : null);
-                    if (gBrowser.tabContainer.contains(target)) {
-                        const tab = target.closest?.(".tabbrowser-tab");
-                        const node = event.buttons || !tab ? null : this.nodeOf(tab);
-                        this.#setHoverExpandTarget(node);
-                        this.#handleSidebarPreviewHover(event, target, tab, node);
-                    } else {
-                        this.#restoreHoverCollapsed();
+                    if (isSidebarExpanded()) {
+                        this.#setCollapsedTabHover(null);
+                        this.#setTwistyHover(this.#expandedTwistyTab(event));
+                        if (gBrowser.tabContainer.contains(target)) {
+                            const tab = target.closest?.(".tabbrowser-tab");
+                            const node = event.buttons || !tab ? null : this.nodeOf(tab);
+                            this.#setHoverExpandTarget(node);
+                            this.#handleSidebarPreviewHover(event, target, tab, node);
+                        } else {
+                            this.#restoreHoverCollapsed();
+                            this.#handleSidebarPreviewHover(event, target, null, null);
+                        }
+                    } else if (event.buttons) {
+                        if (!this.#collapsedCountPress) {
+                            this.#setTwistyHover(null);
+                            this.#setCollapsedTabHover(null);
+                        }
+                        this.#setHoverExpandTarget(null);
                         this.#handleSidebarPreviewHover(event, target, null, null);
+                    } else {
+                        const hit = this.#collapsedPointHit(event.clientX, event.clientY, target);
+                        this.#setTwistyHover(hit.countTab);
+                        this.#setCollapsedTabHover(hit.tab);
+                        if (hit.tab || gBrowser.tabContainer.contains(target)) {
+                            const tab = hit.tab;
+                            const node = !tab ? null : this.nodeOf(tab);
+                            this.#setHoverExpandTarget(node);
+                            this.#handleSidebarPreviewHover(event, target, tab, node);
+                        } else {
+                            this.#restoreHoverCollapsed();
+                            this.#handleSidebarPreviewHover(event, target, null, null);
+                        }
                     }
                     break;
-                case "mouseout":
-                    if (this.#hoverPreviewTimer && (!event.relatedTarget || (this.#hoverPreviewTarget?.contains?.(target) && !this.#hoverPreviewTarget?.contains?.(event.relatedTarget)))) {
+                case "mouseout": {
+                    const collapsedRelHit =
+                        !isSidebarExpanded() && event.relatedTarget
+                            ? this.#collapsedPointHit(event.clientX, event.clientY, event.relatedTarget)
+                            : null;
+                    if (
+                        this.#hoverPreviewTimer &&
+                        (!event.relatedTarget ||
+                            (this.#hoverPreviewTarget?.contains?.(target) &&
+                                !this.#hoverPreviewTarget?.contains?.(event.relatedTarget) &&
+                                collapsedRelHit?.tab !== this.tree.leadOf(this.#hoverPreviewTarget)))
+                    ) {
                         clearTimeout(this.#hoverPreviewTimer);
                         this.#hoverPreviewTimer = null;
                         this.#hoverPreviewTarget = null;
@@ -5161,7 +5212,10 @@
                                     }
                                 }
                             } else if (
-                                ((previewAnchor && previewAnchor.contains(target) && !previewAnchor.contains(rel)) ||
+                                ((previewAnchor &&
+                                    previewAnchor.contains(target) &&
+                                    !previewAnchor.contains(rel) &&
+                                    collapsedRelHit?.tab !== previewAnchor) ||
                                     (gBrowser.tabContainer.contains(target) && !gBrowser.tabContainer.contains(rel))) &&
                                 !this.#hoverPreviewRootEl.contains(rel)
                             ) {
@@ -5175,12 +5229,15 @@
                     }
                     if (!event.relatedTarget) {
                         this.#setTwistyHover(null);
+                        this.#setCollapsedTabHover(null);
                         if (target?.ownerDocument === document) this.#parentNavigator?.leaveWindow(event);
                     }
                     if (
                         gBrowser.tabContainer.contains(target) &&
                         !gBrowser.tabContainer.contains(event.relatedTarget)
                     ) {
+                        this.#setTwistyHover(null);
+                        this.#setCollapsedTabHover(null);
                         if (this.tree.hoverExpanded.size && document.documentElement.hasAttribute("tt-nav-open")) {
                             if (!this.#deferredHoverRestoreTimer) {
                                 this.#deferredHoverRestoreTimer = setTimeout(() => {
@@ -5193,12 +5250,16 @@
                         }
                     }
                     break;
+                }
                 case "mousedown":
                     clearTimeout(this.#hoverExpandTimer);
                     this.#hoverExpandTimer = null;
                     if (!this.#hoverPreviewRootEl?.contains(target)) {
                         this.#hideSidebarTreePreview({ immediate: true });
                     }
+                    this.#onTwistyMouse(event);
+                    break;
+                case "mouseup":
                     this.#onTwistyMouse(event);
                     break;
                 case "click":
@@ -10968,13 +11029,147 @@
             return beforeLabel ? tab : null;
         }
 
+        /**
+         * 折叠侧栏模式下按几何坐标穿透滚动容器透明 overlay 滚动条轨道（<slider>/<thumb>），
+         * 精确命中标签右下角 .tt-count 角标与所属标签页，保证 360° 任意角度进入均可触发箭头与点击切换。
+         */
+        #collapsedPointHit(clientX, clientY, target) {
+            const directCount = target?.closest?.(".tt-count");
+            if (directCount) {
+                const countTab = directCount.closest?.(`.tabbrowser-tab[${ATTR.twisty}]`) || null;
+                if (countTab && !countTab.closing && gBrowser.tabContainer?.contains(countTab)) {
+                    return { tab: countTab, countTab, directCount: true };
+                }
+            }
+            if (
+                document.documentElement?.hasAttribute("zen-renaming-tab") ||
+                gBrowser?.tabContainer?.hasAttribute("movingtab") ||
+                target?.closest?.(".tab-close-button, .tab-reset-button, .tab-reset-pin-button")
+            ) {
+                return {
+                    tab: target?.closest?.(".tabbrowser-tab") || null,
+                    countTab: null,
+                    directCount: false,
+                };
+            }
+            if (!Number.isFinite(clientX) || !Number.isFinite(clientY) || !gBrowser?.tabContainer) {
+                return {
+                    tab: target?.closest?.(".tabbrowser-tab") || null,
+                    countTab: null,
+                    directCount: false,
+                };
+            }
+            const utils = window.windowUtils;
+            const containerRect = utils.getBoundsWithoutFlushing(gBrowser.tabContainer);
+            if (
+                !containerRect.width ||
+                !containerRect.height ||
+                clientX < containerRect.left - 4 ||
+                clientX > containerRect.right + 4 ||
+                clientY < containerRect.top - 4 ||
+                clientY > containerRect.bottom + 4
+            ) {
+                return { tab: null, countTab: null, directCount: false };
+            }
+            let hoveredTab = null;
+            for (const t of gBrowser.tabs) {
+                if (
+                    !t ||
+                    t.closing ||
+                    t.hidden ||
+                    t.hasAttribute(ATTR.hidden) ||
+                    t.hasAttribute("zen-essential")
+                ) {
+                    continue;
+                }
+                const tr = utils.getBoundsWithoutFlushing(t);
+                if (!tr.width || !tr.height || clientY < tr.top - 3 || clientY > tr.bottom + 4) {
+                    continue;
+                }
+                if (t.hasAttribute(ATTR.twisty)) {
+                    const badge =
+                        t.querySelector(":scope > .tab-stack > .tab-content > .tt-count") ||
+                        t.querySelector(".tt-count");
+                    const br = badge ? utils.getBoundsWithoutFlushing(badge) : null;
+                    let bLeft = 0;
+                    let bTop = 0;
+                    let bRight = 0;
+                    let bBottom = 0;
+                    let hasBox = false;
+                    if (br && br.width > 0 && br.height > 0) {
+                        bLeft = br.left;
+                        bTop = br.top;
+                        bRight = br.right;
+                        bBottom = br.bottom;
+                        hasBox = true;
+                    } else if (t.getAttribute(ATTR.twisty) === "open") {
+                        const isRtl = getComputedStyle(t).direction === "rtl";
+                        bLeft = isRtl ? tr.left - 2 : tr.right - 13;
+                        bRight = bLeft + 15;
+                        bTop = tr.bottom - 14;
+                        bBottom = tr.bottom + 1;
+                        hasBox = true;
+                    }
+                    if (hasBox) {
+                        const pad = 1.5;
+                        if (
+                            clientX >= bLeft - pad &&
+                            clientX <= bRight + pad &&
+                            clientY >= bTop - pad &&
+                            clientY <= bBottom + pad
+                        ) {
+                            return { tab: t, countTab: t, directCount: false };
+                        }
+                    }
+                }
+                if (
+                    !hoveredTab &&
+                    clientX >= tr.left - 2 &&
+                    clientX <= tr.right + 2 &&
+                    clientY >= tr.top &&
+                    clientY < tr.bottom
+                ) {
+                    hoveredTab = t;
+                }
+            }
+            const domTab = target?.closest?.(".tabbrowser-tab");
+            return {
+                tab: domTab && gBrowser.tabContainer.contains(domTab) ? domTab : hoveredTab,
+                countTab: null,
+                directCount: false,
+            };
+        }
+
         #setTwistyHover(tab) {
-            if (tab === this.#twistyHoverTab) {
+            const collapsedCountActive = Boolean(tab && !isSidebarExpanded());
+            if (
+                document.documentElement?.hasAttribute("tt-collapsed-count-hover") !==
+                collapsedCountActive
+            ) {
+                document.documentElement?.toggleAttribute(
+                    "tt-collapsed-count-hover",
+                    collapsedCountActive
+                );
+            }
+            if (tab === this.#twistyHoverTab && (!tab || tab.hasAttribute("tt-twisty-hover"))) {
                 return;
             }
             this.#twistyHoverTab?.removeAttribute("tt-twisty-hover");
             this.#twistyHoverTab = tab;
             tab?.setAttribute("tt-twisty-hover", "");
+        }
+
+        #setCollapsedTabHover(tab) {
+            const next = !isSidebarExpanded() ? tab : null;
+            if (
+                next === this.#collapsedTabHoverEl &&
+                (!next || next.hasAttribute("tt-collapsed-tab-hover"))
+            ) {
+                return;
+            }
+            this.#collapsedTabHoverEl?.removeAttribute("tt-collapsed-tab-hover");
+            this.#collapsedTabHoverEl = next;
+            next?.setAttribute("tt-collapsed-tab-hover", "");
         }
 
         #setHoverExpandTarget(node) {
@@ -11000,7 +11195,9 @@
                     isOptEnabled("hoverAutoExpand", false) &&
                     !isOptEnabled("hoverPreview", true) &&
                     tree.isNode(node) &&
-                    node.matches(":hover") &&
+                    (node.matches(":hover") ||
+                        node.hasAttribute?.("tt-collapsed-tab-hover") ||
+                        tree.leadOf(node)?.hasAttribute?.("tt-collapsed-tab-hover")) &&
                     tree.isCollapsed(node) &&
                     node.hasAttribute(ATTR.hasChildren) &&
                     !node.hasAttribute(ATTR.hidden)
@@ -11102,7 +11299,12 @@
                     return;
                 }
                 const anchorTab = this.tree.leadOf(this.#hoverPreviewAnchorNode);
-                if (sameWin && anchorTab?.contains?.(ev.target)) {
+                const overAnchorViaGeom =
+                    sameWin &&
+                    !isSidebarExpanded() &&
+                    anchorTab &&
+                    this.#collapsedPointHit(clientX, clientY, ev.target).tab === anchorTab;
+                if ((sameWin && anchorTab?.contains?.(ev.target)) || overAnchorViaGeom) {
                     if (ev.target?.closest?.(".tab-close-button, .tab-reset-button, .tab-reset-pin-button")) {
                         this.#hideSidebarTreePreview({ immediate: true });
                     } else {
@@ -11189,7 +11391,8 @@
                 const anchorTab = this.tree.leadOf(this.#hoverPreviewAnchorNode);
                 if (
                     this.#hoverPreviewRootEl.matches?.(":hover") ||
-                    (anchorTab?.matches?.(":hover") &&
+                    ((anchorTab?.matches?.(":hover") ||
+                        anchorTab?.hasAttribute?.("tt-collapsed-tab-hover")) &&
                         !anchorTab.querySelector?.(":is(.tab-close-button, .tab-reset-button, .tab-reset-pin-button):hover"))
                 ) {
                     return;
@@ -11569,7 +11772,9 @@
                         isOptEnabled("hoverPreview", true) &&
                         !this.#stopped &&
                         this.#hoverPreviewTarget === node &&
-                        node.matches?.(":hover") &&
+                        (node.matches?.(":hover") ||
+                            node.hasAttribute?.("tt-collapsed-tab-hover") ||
+                            this.tree.leadOf(node)?.hasAttribute?.("tt-collapsed-tab-hover")) &&
                         this.#isCollapsedBranchForPreview(node)
                     ) {
                         this.#showSidebarTreePreview(node);
@@ -11607,17 +11812,90 @@
             if (event.button !== 0) {
                 return;
             }
-            const tab = isSidebarExpanded()
-                ? this.#expandedTwistyTab(event)
-                : event.target.closest?.(".tt-count")?.closest(`.tabbrowser-tab[${ATTR.twisty}]`);
-            if (!tab) {
+            if (isSidebarExpanded()) {
+                if (event.type === "mouseup") {
+                    return;
+                }
+                const tab = this.#expandedTwistyTab(event);
+                if (!tab) {
+                    return;
+                }
+                event.stopPropagation();
+                event.preventDefault();
+                if (event.type === "click") {
+                    this.#hideSidebarTreePreview({ immediate: true });
+                    this.toggleCollapsed(this.nodeOf(tab));
+                }
                 return;
             }
-            event.stopPropagation();
-            event.preventDefault();
+            const hit = this.#collapsedPointHit(event.clientX, event.clientY, event.target);
+            if (hit.directCount && hit.countTab) {
+                this.#collapsedCountPress = null;
+                event.stopPropagation();
+                event.preventDefault();
+                if (event.type === "click") {
+                    this.#hideSidebarTreePreview({ immediate: true });
+                    this.toggleCollapsed(this.nodeOf(hit.countTab));
+                    this.#setTwistyHover(hit.countTab);
+                }
+                return;
+            }
+            if (event.type === "mousedown") {
+                if (!hit.countTab) {
+                    this.#collapsedCountPress = null;
+                    return;
+                }
+                const origName = (
+                    event.originalTarget?.localName ||
+                    event.originalTarget?.nodeName ||
+                    ""
+                ).toLowerCase();
+                const sb = hit.countTab.closest?.("arrowscrollbox");
+                const savedScrollTop = sb ? sb.scrollTop : null;
+                this.#collapsedCountPress = {
+                    tab: hit.countTab,
+                    startX: event.clientX,
+                    startY: event.clientY,
+                    origName,
+                    sb,
+                    savedScrollTop,
+                };
+                if (origName === "slider" && sb && savedScrollTop !== null) {
+                    requestAnimationFrame(() => {
+                        if (this.#collapsedCountPress?.sb === sb && sb.scrollTop !== savedScrollTop) {
+                            sb.scrollTop = savedScrollTop;
+                        }
+                    });
+                }
+                return;
+            }
+            if (event.type === "mouseup") {
+                const press = this.#collapsedCountPress;
+                if (!press) {
+                    return;
+                }
+                this.#collapsedCountPress = null;
+                const moved = Math.hypot(
+                    event.clientX - press.startX,
+                    event.clientY - press.startY
+                );
+                if (
+                    moved <= 5 &&
+                    hit.countTab === press.tab &&
+                    press.tab?.isConnected &&
+                    !press.tab.closing
+                ) {
+                    if (press.origName === "slider" && press.sb && press.savedScrollTop !== null) {
+                        press.sb.scrollTop = press.savedScrollTop;
+                    }
+                    this.#hideSidebarTreePreview({ immediate: true });
+                    this.toggleCollapsed(this.nodeOf(press.tab));
+                    this.#setTwistyHover(press.tab);
+                }
+                return;
+            }
             if (event.type === "click") {
-                this.#hideSidebarTreePreview({ immediate: true });
-                this.toggleCollapsed(this.nodeOf(tab));
+                this.#collapsedCountPress = null;
             }
         }
 

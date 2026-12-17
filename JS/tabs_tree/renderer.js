@@ -398,7 +398,7 @@
             this.#renderedElements.clear();
             // 卸载兜底全量清扫：清除可能由入场标记残留的 tt-entering 或外部装饰节点
             for (const el of document.querySelectorAll(
-                "[tt-depth], [tt-has-children], [tt-hidden], [tt-animating], [tt-entering], [tt-twisty], [tt-guides], [tt-child-status], [tt-drop-target], [tt-twisty-hover]"
+                "[tt-depth], [tt-has-children], [tt-hidden], [tt-animating], [tt-entering], [tt-twisty], [tt-guides], [tt-child-status], [tt-drop-target], [tt-twisty-hover], [tt-collapsed-tab-hover]"
             )) {
                 this.#clearComputed(el);
                 this.#removeDecorations(el);
@@ -412,6 +412,7 @@
             document.documentElement.style.removeProperty("--tt-bg-bottom-inset");
             document.documentElement.style.removeProperty("--tt-fixed-tree-color");
             document.documentElement.removeAttribute("tt-show-nested-parent-markers");
+            document.documentElement.removeAttribute("tt-collapsed-count-hover");
             for (const [flag] of APPEARANCE_FLAGS) {
                 document.documentElement.removeAttribute(flag);
             }
@@ -570,6 +571,7 @@
             }
             el.removeAttribute(ATTR.dropTarget);
             el.removeAttribute("tt-twisty-hover");
+            el.removeAttribute("tt-collapsed-tab-hover");
             setDepthVar(el, 0);
             el.style.removeProperty("--tt-twisty-inset");
         }

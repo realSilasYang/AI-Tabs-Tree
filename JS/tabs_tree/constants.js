@@ -2773,6 +2773,19 @@
 }
 
 /* 折叠标签页右下角悬浮角标：与左上角原生关闭按钮统一 15px 像素尺寸基准并避让底部父分支指示条 */
+:root[tt-collapsed-count-hover]:not([zen-sidebar-expanded="true"]) #tabbrowser-tabs,
+:root[tt-collapsed-count-hover]:not([zen-sidebar-expanded="true"]) #tabbrowser-tabs * {
+  cursor: pointer !important;
+}
+
+:root:not([zen-sidebar-expanded="true"]) #tabbrowser-tabs .tabbrowser-tab[tt-twisty]:is(
+  :hover,
+  [tt-twisty-hover],
+  [tt-collapsed-tab-hover]
+) {
+  z-index: 4;
+}
+
 :root:not([zen-sidebar-expanded="true"]) .tabbrowser-tab[tt-twisty] .tt-count {
   --tt-count-background: light-dark(#e9eaee, #242424);
   position: absolute;
@@ -2793,7 +2806,13 @@
   cursor: pointer;
 }
 
-:root:not([zen-sidebar-expanded="true"]) .tabbrowser-tab[tt-twisty="open"]:is(:hover, :focus-within) .tt-count {
+:root:not([zen-sidebar-expanded="true"]) .tabbrowser-tab[tt-twisty="open"]:is(
+  :hover,
+  :focus-within,
+  [tt-twisty-hover],
+  [tt-collapsed-tab-hover]
+) .tt-count,
+:root:not([zen-sidebar-expanded="true"]) tab-group[split-view-group]:hover > .tabbrowser-tab[tt-twisty="open"] .tt-count {
   display: inline-flex;
   opacity: 1;
   scale: 1;
@@ -2803,8 +2822,11 @@
   }
 }
 
-:root:not([zen-sidebar-expanded="true"]) .tabbrowser-tab[tt-twisty="open"] .tt-count:hover,
-:root:not([zen-sidebar-expanded="true"]) .tabbrowser-tab[tt-twisty="closed"] .tt-count:hover {
+:root:not([zen-sidebar-expanded="true"]) :is(
+  .tabbrowser-tab[tt-twisty="open"] .tt-count:hover,
+  .tabbrowser-tab[tt-twisty="closed"] .tt-count:hover,
+  .tabbrowser-tab[tt-twisty][tt-twisty-hover] .tt-count
+) {
   scale: 1.08;
   background: color-mix(in srgb, var(--tt-count-background) 78%, currentColor);
 }
@@ -2815,10 +2837,12 @@
 }
 
 /* 隐藏数字、悬停角标或已展开分支悬停时，窄侧栏在右下角显示与计数圆徽同尺寸的可点击折叠/展开箭头 */
-:root:not([zen-sidebar-expanded="true"]) .tabbrowser-tab:is(
-  [tt-twisty="closed"]:has(.tt-count:hover),
-  [tt-twisty="open"]:is(:hover, :focus-within)
-) .tt-count,
+:root:not([zen-sidebar-expanded="true"]) :is(
+  .tabbrowser-tab[tt-twisty="closed"] .tt-count:hover,
+  .tabbrowser-tab[tt-twisty="closed"][tt-twisty-hover] .tt-count,
+  .tabbrowser-tab[tt-twisty="open"]:is(:hover, :focus-within, [tt-twisty-hover], [tt-collapsed-tab-hover]) .tt-count,
+  tab-group[split-view-group]:hover > .tabbrowser-tab[tt-twisty="open"] .tt-count
+),
 :root[tt-hide-count]:not([zen-sidebar-expanded="true"]) .tabbrowser-tab[tt-twisty="closed"] .tt-count {
   width: 15px;
   height: 15px;
