@@ -105,6 +105,7 @@
     const PREF_BRANCH = "sine.tabs-tree.";
     const INCLUDE_PARENT_IN_COUNT = "includeParentInCount";
     const NAVIGATOR_ENABLED = "navigatorEnabled";
+    const SIDEBAR_PREVIEW_ID = "tt-sidebar-tree-preview";
     const PREF_MAX_DEPTH = `${PREF_BRANCH}maxDepth`;
     const DEFAULT_MAX_DEPTH = 4;
     const TREE_COLORS = [
@@ -168,6 +169,8 @@
         virtualGroup: true,
         virtualDestroyOnEmpty: true,
         dblclickToggle: true,
+        hoverAutoExpand: false,
+        hoverPreview: true,
         statusDot: true,
         restoreScrollPosition: true,
         showGuideLines: true,
@@ -1296,6 +1299,12 @@
     pointer-events: auto;
     transition: none;
   }
+
+  &[data-floating-drawer="true"] {
+    border-radius: 10px;
+    border: 1px solid light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.12));
+    box-shadow: 0 12px 32px rgb(0 0 0 / 0.3);
+  }
 }
 
 /* 单层统一合成器平移（OMTA）：外层 .tt-nav-surface 仅做单次圆角裁剪且不设底色，内层 .tt-nav-material 外扩 2px 铺满主题底色，彻底消除同心圆角抗锯齿与 Canvas 亮白渗边。 */
@@ -2281,6 +2290,143 @@
   text-overflow: ellipsis;
 }
 
+#tt-sidebar-tree-preview {
+  z-index: 10002;
+}
+
+#tt-sidebar-tree-preview[hidden] {
+  display: none !important;
+}
+
+#tt-sidebar-tree-preview[data-color-scheme="light"] .tt-nav-preview-scroll {
+  color-scheme: light;
+  background: #f6f7f9;
+  color: #1f1f24;
+  border: 1px solid rgb(0 0 0 / 0.08);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
+
+  li:hover {
+    background: rgb(0 0 0 / 0.055);
+  }
+
+  li[data-active="true"] {
+    background: color-mix(in srgb, var(--zen-primary-color, AccentColor) 14%, transparent);
+  }
+
+  li[data-self]:has(+ li:not([data-self])) {
+    border-block-end-color: rgb(0 0 0 / 0.14);
+  }
+
+  .tt-nav-preview-title {
+    color: #18191c;
+  }
+
+  .tt-nav-preview-url {
+    color: rgb(0 0 0 / 0.58);
+  }
+}
+
+.tt-sidebar-tree-preview-scroll {
+  padding: 6px 8px;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    padding-block: 4px;
+    padding-inline-end: 6px;
+    padding-inline-start: calc(6px + var(--tt-nav-preview-depth) * var(--tt-nav-preview-indent));
+    position: relative;
+
+    &[data-active="true"] {
+      background: color-mix(in srgb, var(--zen-primary-color, AccentColor) 22%, transparent);
+    }
+  }
+}
+
+.tt-sidebar-preview-favicon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  border-radius: 3.5px;
+  object-fit: contain;
+  display: block;
+}
+
+.tt-sidebar-preview-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.tt-sidebar-tree-preview-scroll .tt-nav-preview-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tt-sidebar-preview-badge {
+  flex: none;
+  height: 16px;
+  min-width: 16px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, currentColor 11%, transparent);
+  color: color-mix(in srgb, currentColor 76%, transparent);
+}
+
+.tt-sidebar-preview-close {
+  flex: none;
+  appearance: none;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  opacity: 0;
+  cursor: pointer;
+  position: relative;
+  transition: opacity 120ms ease, background-color 120ms ease;
+
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 10px;
+    height: 1.4px;
+    border-radius: 1px;
+    background: currentColor;
+    translate: -50% -50%;
+    rotate: 45deg;
+  }
+
+  &::after {
+    rotate: -45deg;
+  }
+
+  li:is(:hover, :focus-within) & {
+    opacity: 0.72;
+  }
+
+  &:hover {
+    opacity: 1 !important;
+    background: color-mix(in srgb, currentColor 14%, transparent);
+  }
+}
+
 .tt-nav-label {
   min-inline-size: 0;
 }
@@ -2297,7 +2443,7 @@
 }
 
 :root:not([zen-sidebar-expanded="true"]) {
-  & #tt-parent-navigator {
+  & #tt-parent-navigator:not([data-drawer="expanded"]) {
     --tt-nav-gutter: 4px;
     --tt-nav-indent: 6px;
     --tt-nav-branch-offset: -4px;
@@ -2612,8 +2758,12 @@
   margin-inline-end: var(--tab-note-icon-end-margin, 4px);
 }
 
-/* 紧凑窄侧栏模式无行尾按钮槽：悬浮于右下角保持可点击以展开/折叠子树 */
-:root:not([zen-sidebar-expanded="true"]) :is(.tabbrowser-tab[tt-twisty="closed"], .tt-nav-tab) .tt-count {
+/* 紧凑窄侧栏模式：锁定缩进偏移避免扩展过渡态角标漂移；Navigator 内置角标维持行内紧致尺寸 */
+:root:not([zen-sidebar-expanded="true"]) #tabbrowser-tabs .tabbrowser-tab {
+  --tt-twisty-inset: 0px !important;
+}
+
+:root:not([zen-sidebar-expanded="true"]) .tt-nav-tab .tt-count {
   --tt-count-background: light-dark(#e9eaee, #242424);
   height: 12.25px;
   min-width: 12.25px;
@@ -2622,13 +2772,41 @@
   font-size: 9px;
 }
 
-:root:not([zen-sidebar-expanded="true"]) .tabbrowser-tab[tt-twisty="closed"] .tt-count {
+/* 折叠标签页右下角悬浮角标：与左上角原生关闭按钮统一 15px 像素尺寸基准并避让底部父分支指示条 */
+:root:not([zen-sidebar-expanded="true"]) .tabbrowser-tab[tt-twisty] .tt-count {
+  --tt-count-background: light-dark(#e9eaee, #242424);
   position: absolute;
-  inset-inline-end: -1px;
+  inset-inline-end: -2px;
   inset-block-end: -1px;
+  height: 15px;
+  min-width: 15px;
+  padding: 0 2px;
+  margin: 0;
+  font-size: 9px;
+  letter-spacing: -0.05em;
+  line-height: 1;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.22);
+  outline: var(--border-width, 1px) solid var(--button-border-color, light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.1)));
+  outline-offset: calc(-1 * var(--border-width, 1px));
   z-index: 3;
   pointer-events: auto;
   cursor: pointer;
+}
+
+:root:not([zen-sidebar-expanded="true"]) .tabbrowser-tab[tt-twisty="open"]:is(:hover, :focus-within) .tt-count {
+  display: inline-flex;
+  opacity: 1;
+  scale: 1;
+  @starting-style {
+    opacity: 0;
+    scale: 0.75;
+  }
+}
+
+:root:not([zen-sidebar-expanded="true"]) .tabbrowser-tab[tt-twisty="open"] .tt-count:hover,
+:root:not([zen-sidebar-expanded="true"]) .tabbrowser-tab[tt-twisty="closed"] .tt-count:hover {
+  scale: 1.08;
+  background: color-mix(in srgb, var(--tt-count-background) 78%, currentColor);
 }
 
 :root[tt-tint-count] .tt-count {
@@ -2636,25 +2814,65 @@
   color: light-dark(#30343b, #f5f6f8);
 }
 
-/* 隐藏数字后，窄侧栏仍通过原位置的小箭头展开分支。 */
+/* 隐藏数字、悬停角标或已展开分支悬停时，窄侧栏在右下角显示与计数圆徽同尺寸的可点击折叠/展开箭头 */
+:root:not([zen-sidebar-expanded="true"]) .tabbrowser-tab:is(
+  [tt-twisty="closed"]:has(.tt-count:hover),
+  [tt-twisty="open"]:is(:hover, :focus-within)
+) .tt-count,
 :root[tt-hide-count]:not([zen-sidebar-expanded="true"]) .tabbrowser-tab[tt-twisty="closed"] .tt-count {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
+  min-width: 15px;
   padding: 0;
   font-size: 0;
+  letter-spacing: 0;
 
   &::before {
     content: "";
-    width: 4px;
-    height: 4px;
+    width: 4.5px;
+    height: 4.5px;
     border: solid currentColor;
-    border-width: 1px 1px 0 0;
-    rotate: 45deg;
+    border-width: 1.35px 1.35px 0 0;
+  }
+}
+
+@media not (prefers-reduced-motion: reduce) {
+  :root:not([zen-sidebar-expanded="true"]) .tabbrowser-tab[tt-twisty] .tt-count {
+    transition:
+      opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+      scale 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+      width 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+      min-width 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+      padding-inline 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 0.16s ease;
   }
 
-  &:dir(rtl)::before {
-    rotate: -135deg;
+  :root:not([zen-sidebar-expanded="true"]) .tabbrowser-tab[tt-twisty] .tt-count::before {
+    transition:
+      rotate 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+      translate 0.18s cubic-bezier(0.22, 1, 0.36, 1);
   }
+}
+
+:root:not([zen-sidebar-expanded="true"]) .tabbrowser-tab:is(
+  [tt-twisty="closed"],
+  [tt-collapsed][tt-twisty="open"]
+) .tt-count::before {
+  rotate: 45deg;
+  translate: -0.75px 0;
+}
+
+:root:not([zen-sidebar-expanded="true"]) .tabbrowser-tab:is(
+  [tt-twisty="closed"],
+  [tt-collapsed][tt-twisty="open"]
+):dir(rtl) .tt-count::before {
+  rotate: -135deg;
+  translate: 0.75px 0;
+}
+
+:root:not([zen-sidebar-expanded="true"]) .tabbrowser-tab[tt-twisty="open"]:not([tt-collapsed]) .tt-count::before {
+  rotate: 135deg;
+  translate: 0 -0.85px;
 }
 
 .tt-status-dot {
@@ -2669,7 +2887,7 @@
   corner-shape: round;
   background: #54ffbd;
   box-shadow:
-    0 0 0 1.5px #1f1f24,
+    0 0 0 1.5px light-dark(#f5f6f8, #1f1f24),
     0 1px 2.5px rgb(0 0 0 / 0.55);
   pointer-events: none;
   z-index: 2;
@@ -2754,6 +2972,26 @@ ${CHILD_ATTENTION_SELECTOR} .tt-status-dot {
   background-image:
     image(var(--audio-overlay-extra-background)), image(var(--tab-background-color-selected)), image(var(--toolbox-background-color-inactive));
   color: var(--tab-text-color-selected);
+}
+
+/* 折叠模式下父标签自身已有原生音频/静音/阻止/崩溃/共享角标时，避让同一图标右上角避免遮挡原生按钮 */
+:root:not([zen-sidebar-expanded="true"]) .tabbrowser-tab[tt-twisty]:is(
+  [soundplaying],
+  [muted],
+  [activemedia-blocked],
+  [crashed],
+  [sharing]:not([selected])
+) :is(.tt-status-dot, .tt-child-audio),
+.tabbrowser-tab[tt-twisty]:is([crashed], [sharing]:not([selected])) :is(.tt-status-dot, .tt-child-audio) {
+  display: none;
+}
+
+@media not (prefers-reduced-motion: reduce) {
+  :root:not([zen-sidebar-expanded="true"]) .tabbrowser-tab[tt-twisty] .tab-icon-stack > :is(.tt-status-dot, .tt-child-audio) {
+    transition:
+      opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+      scale 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  }
 }
 
 /* -------------------------------------------------- drop as child (drag) */
@@ -3199,6 +3437,7 @@ tab-group[split-view-group][tt-drop-target] .tab-background {
             PREF_BRANCH,
             INCLUDE_PARENT_IN_COUNT,
             NAVIGATOR_ENABLED,
+            SIDEBAR_PREVIEW_ID,
             TREE_COLORS,
             FIXED_TREE_COLORS,
             getMaxTreeDepth,

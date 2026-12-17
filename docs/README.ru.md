@@ -8,7 +8,7 @@
   <p><strong>Превращает вертикальную панель Zen Browser в сворачиваемое дерево вкладок с автоматической вложенностью, выдвижной панелью навигации, умной ИИ-группировкой и нативной локализацией на 42 языка</strong></p>
 
   <p>
-    <a href="https://github.com/realSilasYang/AI-Tabs-Tree/commits/main"><img src="https://img.shields.io/badge/version-1.2.1-faad14?style=flat-square" alt="Версия"></a>
+    <a href="https://github.com/realSilasYang/AI-Tabs-Tree/commits/main"><img src="https://img.shields.io/badge/version-1.2.2-faad14?style=flat-square" alt="Версия"></a>
     <a href="../LICENSE"><img src="https://img.shields.io/github/license/realSilasYang/AI-Tabs-Tree?style=flat-square" alt="Лицензия"></a>
     <a href="https://zen-browser.app/"><img src="https://img.shields.io/badge/Zen%20Browser-Vertical%20Tabs-1f1d23?style=flat-square" alt="Zen Browser"></a>
     <a href="https://github.com/CosmoCreeper/Sine"><img src="https://img.shields.io/badge/Sine%20Mod-Hot--Unload%20Ready-3b82f6?style=flat-square" alt="Sine Mod"></a>

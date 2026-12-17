@@ -177,6 +177,8 @@
         virtualGroup: true,
         virtualDestroyOnEmpty: true,
         dblclickToggle: true,
+        hoverAutoExpand: false,
+        hoverPreview: true,
         statusDot: true,
         restoreScrollPosition: true,
         showGuideLines: true,
@@ -2861,6 +2863,8 @@
                     "virtualGroup",
                     "virtualDestroyOnEmpty",
                     "dblclickToggle",
+                    "hoverAutoExpand",
+                    "hoverPreview",
                     "statusDot",
                     "restoreScrollPosition",
                 ];
@@ -2927,6 +2931,35 @@
                         desc: s.settingDescriptions?.dblclickToggle || "",
                         onAfterChange: syncResetBtn,
                     }),
+                    ...(() => {
+                        let hoverExpandRow = null;
+                        let hoverPreviewRow = null;
+                        hoverExpandRow = createSwitchRow({
+                            prefProp: "hoverAutoExpand",
+                            title: s.hoverAutoExpandTitle || "悬停折叠标签自动展开",
+                            desc: s.settingDescriptions?.hoverAutoExpand || "",
+                            onAfterChange: (enabled) => {
+                                if (enabled && readBoolPref("hoverPreview")) {
+                                    writeBoolPref("hoverPreview", false);
+                                    hoverPreviewRow?._ttSyncFromPref?.();
+                                }
+                                syncResetBtn();
+                            },
+                        });
+                        hoverPreviewRow = createSwitchRow({
+                            prefProp: "hoverPreview",
+                            title: s.hoverPreviewTitle || "悬停折叠标签显示树形预览",
+                            desc: s.settingDescriptions?.hoverPreview || "",
+                            onAfterChange: (enabled) => {
+                                if (enabled && readBoolPref("hoverAutoExpand")) {
+                                    writeBoolPref("hoverAutoExpand", false);
+                                    hoverExpandRow?._ttSyncFromPref?.();
+                                }
+                                syncResetBtn();
+                            },
+                        });
+                        return [hoverExpandRow, hoverPreviewRow];
+                    })(),
                     createSwitchRow({
                         prefProp: "statusDot",
                         title: s.statusDotTitle || "折叠时提示分支内状态",

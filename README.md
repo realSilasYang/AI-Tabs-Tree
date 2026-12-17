@@ -8,7 +8,7 @@
   <p><strong>将 Zen Browser 原生垂直标签栏升级为脉络分明的树状标签页，支持自动上下级归树、侧缘导航面板、AI 智能整理与 42 语言母语级本地化</strong></p>
 
   <p>
-    <a href="https://github.com/realSilasYang/AI-Tabs-Tree/commits/main"><img src="https://img.shields.io/badge/version-1.2.1-faad14?style=flat-square" alt="当前版本"></a>
+    <a href="https://github.com/realSilasYang/AI-Tabs-Tree/commits/main"><img src="https://img.shields.io/badge/version-1.2.2-faad14?style=flat-square" alt="当前版本"></a>
     <a href="./LICENSE"><img src="https://img.shields.io/github/license/realSilasYang/AI-Tabs-Tree?style=flat-square" alt="开源许可证"></a>
     <a href="https://zen-browser.app/"><img src="https://img.shields.io/badge/Zen%20Browser-%E5%9E%82%E7%9B%B4%E6%A0%87%E7%AD%BE%E6%A0%8F-1f1d23?style=flat-square" alt="Zen Browser 平台"></a>
     <a href="https://github.com/CosmoCreeper/Sine"><img src="https://img.shields.io/badge/Sine%20Mod-%E6%94%AF%E6%8C%81%E7%83%AD%E5%8D%B8%E8%BD%BD-3b82f6?style=flat-square" alt="Sine 模组支持"></a>
@@ -157,6 +157,8 @@ https://github.com/user-attachments/assets/d6d5f438-093d-43e3-aa23-515e62c947be
 | `sine.tabs-tree.virtualGroup` | `true` | 从同一常驻（Essentials）或固定标签打开第 2 个普通标签时自动建立虚拟分支 |
 | `sine.tabs-tree.virtualDestroyOnEmpty` | `true` | 虚拟分支下最后一个子标签关闭或移出时自动关闭该虚拟分支 |
 | `sine.tabs-tree.dblclickToggle` | `true` | 侧栏展开时左键双击分支标签空白处切换折叠 / 展开 |
+| `sine.tabs-tree.hoverAutoExpand` | `false` | 鼠标悬停在已折叠的分支标签上片刻后自动展开，移出标签栏后恢复折叠（与「悬停显示树形预览」互斥） |
+| `sine.tabs-tree.hoverPreview` | `true` | 鼠标悬停在已折叠的分支标签上时弹出树形浮窗预览子标签（类似 Zen 文件夹默认效果），与「悬停自动展开」互斥 |
 | `sine.tabs-tree.statusDot` | `true` | 分支折叠后，隐藏子页放音、受阻或需要关注时在图标上显示状态提示点 |
 | `sine.tabs-tree.restoreScrollPosition` | `true` | 打开窗口时恢复垂直标签栏上次关闭时的滚动浏览位置 |
 | `sine.tabs-tree.treeStandaloneOrder` | `"mixed"` | AI 智能整理与排列标签页时标签树与独立标签页的上下位置（`"mixed"` 混合排列 / `"trees-first"` 标签树在上方 / `"standalone-first"` 独立标签页在上方） |

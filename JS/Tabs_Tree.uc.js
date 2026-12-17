@@ -339,6 +339,7 @@
             for (const id of [
                 "tt-parent-navigator",
                 "tt-parent-navigator-preview",
+                "tt-sidebar-tree-preview",
                 "tt-nav-drop-indicator",
                 "tt-nav-drag-ghost",
                 "tt-toast",
@@ -347,6 +348,8 @@
                 "tt-tab-history-menu",
                 "tt-tab-back-button",
                 "tt-tab-forward-button",
+                "tt-navigator-toggle-button",
+                "tt-navigator-toggle-tooltip",
                 "tt-nav-sort-menu",
                 "tt-nav-more-menu",
                 "tt-nav-sort-view-tooltip",
@@ -1178,6 +1181,9 @@
         TREE_COLORS,
         INCLUDE_PARENT_IN_COUNT,
         NAVIGATOR_ENABLED,
+        SIDEBAR_PREVIEW_ID,
+        TAB_FAVICON_PAINT_PROPS,
+        TAB_FAVICON_STYLE_PROPS,
         getMaxTreeDepth,
         getTreeStandaloneOrder,
         isOptEnabled,
@@ -1210,6 +1216,7 @@
         STYLE_URI,
         setAttr,
         isSidebarExpanded,
+        isSidebarRtl,
     } = C;
 
     const Tree = loadSubmodule("tree.js", { C, document, gBrowser });
@@ -1271,6 +1278,20 @@
         return host[TD_CONSUMED_STORE_KEY];
     }
 
+    const removeLegacyNavigatorToolbarButton = () => {
+        try {
+            const cui =
+                window.CustomizableUI ||
+                globalThis.ChromeUtils?.importESModule?.(
+                    "resource:///modules/CustomizableUI.sys.mjs"
+                )?.CustomizableUI;
+            cui?.removeWidgetFromArea?.("tt-navigator-toggle-button");
+            cui?.destroyWidget?.("tt-navigator-toggle-button");
+        } catch (_) {}
+        document?.getElementById?.("tt-navigator-toggle-button")?.remove?.();
+        document?.getElementById?.("tt-navigator-toggle-tooltip")?.remove?.();
+    };
+
     class TabsTree {
         tree = new Tree();
         renderer = new Renderer(this.tree);
@@ -1319,6 +1340,14 @@
         #noticeToast = createNoticeToast();
         #hoverExpandTarget = null;
         #hoverExpandTimer = null;
+        #hoverPreviewTarget = null;
+        #hoverPreviewTimer = null;
+        #hoverPreviewHideTimer = null;
+        #hoverPreviewAnchorNode = null;
+        #hoverPreviewRootEl = null;
+        #hoverPreviewScrollEl = null;
+        #hoverPreviewTargets = new WeakMap();
+        #hoverPreviewTrackingCleanup = null;
         #deferredHoverRestoreTimer = null;
         #scrollRevealToken = 0;
         #pendingOpens = new Set();
@@ -1437,6 +1466,7 @@
 
         /** 初始化事件监听、Zen 原生补丁、快捷键/右键菜单，并恢复当前窗口已有会话树状态。 */
         init() {
+            removeLegacyNavigatorToolbarButton();
             this.#activeTab = gBrowser.selectedTab;
             this.#tabHistory = createTabHistoryFeature(this);
             const syncParentNavigator = () => {
@@ -1515,6 +1545,20 @@
                             return;
                         }
                         if (data === `${PREF_BRANCH}autoSortByViewCount`) {
+                            return;
+                        }
+                        if (data === `${PREF_BRANCH}hoverAutoExpand`) {
+                            if (!isOptEnabled("hoverAutoExpand", false) || isOptEnabled("hoverPreview", true)) {
+                                this.#restoreHoverCollapsed();
+                            }
+                            return;
+                        }
+                        if (data === `${PREF_BRANCH}hoverPreview`) {
+                            if (isOptEnabled("hoverPreview", true)) {
+                                this.#restoreHoverCollapsed();
+                            } else {
+                                this.#hideSidebarTreePreview({ immediate: true });
+                            }
                             return;
                         }
                         if (data === `${PREF_BRANCH}restoreScrollPosition`) {
@@ -1608,8 +1652,15 @@
                     ],
                 });
             } catch (_) {}
+            const onWindowBlurHidePreview = () => this.#hideSidebarTreePreview({ immediate: true });
+            const onTabStripWheelHidePreview = () => this.#hideSidebarTreePreview({ immediate: true });
+            window.addEventListener("blur", onWindowBlurHidePreview);
+            gBrowser.tabContainer?.addEventListener?.("wheel", onTabStripWheelHidePreview, { passive: true });
             this.#cleanups.push(
                 () => {
+                    window.removeEventListener("blur", onWindowBlurHidePreview);
+                    gBrowser.tabContainer?.removeEventListener?.("wheel", onTabStripWheelHidePreview);
+                    this.#destroySidebarTreePreview();
                     try {
                         customIconObserver?.disconnect();
                     } catch (_) {}
@@ -5054,7 +5105,14 @@
                 }
                 case "mouseover":
                 case "mousemove":
+                    if (this.#hoverPreviewRootEl?.contains(target)) {
+                        this.#clearHoverPreviewTimers();
+                        this.#setTwistyHover(null);
+                        this.#setHoverExpandTarget(null);
+                        break;
+                    }
                     if (this.#parentNavigator?.move(event)) {
+                        this.#hideSidebarTreePreview({ immediate: true });
                         this.#setTwistyHover(null);
                         this.#setHoverExpandTarget(null);
                         if (this.tree.hoverExpanded.size) {
@@ -5074,17 +5132,55 @@
                     this.#setTwistyHover(isSidebarExpanded() ? this.#expandedTwistyTab(event) : null);
                     if (gBrowser.tabContainer.contains(target)) {
                         const tab = target.closest?.(".tabbrowser-tab");
-                        this.#setHoverExpandTarget(event.buttons || !tab ? null : this.nodeOf(tab));
+                        const node = event.buttons || !tab ? null : this.nodeOf(tab);
+                        this.#setHoverExpandTarget(node);
+                        this.#handleSidebarPreviewHover(event, target, tab, node);
                     } else {
                         this.#restoreHoverCollapsed();
+                        this.#handleSidebarPreviewHover(event, target, null, null);
                     }
                     break;
                 case "mouseout":
+                    if (this.#hoverPreviewTimer && (!event.relatedTarget || (this.#hoverPreviewTarget?.contains?.(target) && !this.#hoverPreviewTarget?.contains?.(event.relatedTarget)))) {
+                        clearTimeout(this.#hoverPreviewTimer);
+                        this.#hoverPreviewTimer = null;
+                        this.#hoverPreviewTarget = null;
+                    }
+                    if (this.#hoverPreviewRootEl && !this.#hoverPreviewRootEl.hidden) {
+                        const previewAnchor = this.tree.leadOf(this.#hoverPreviewAnchorNode);
+                        const rel = event.relatedTarget;
+                        const tabMenu = document.getElementById("tabContextMenu");
+                        const menuOpen = tabMenu?.state === "open" || tabMenu?.state === "showing";
+                        if (!menuOpen) {
+                            if (!rel) {
+                                if (!this.#hoverPreviewRootEl.contains(target) && !this.#hoverPreviewRootEl.matches?.(":hover")) {
+                                    if (this.#isPointerInSidebarPreviewBridge(event, previewAnchor)) {
+                                        this.#scheduleHideSidebarPreview(65);
+                                    } else {
+                                        this.#hideSidebarTreePreview({ immediate: true });
+                                    }
+                                }
+                            } else if (
+                                ((previewAnchor && previewAnchor.contains(target) && !previewAnchor.contains(rel)) ||
+                                    (gBrowser.tabContainer.contains(target) && !gBrowser.tabContainer.contains(rel))) &&
+                                !this.#hoverPreviewRootEl.contains(rel)
+                            ) {
+                                if (this.#isPointerInSidebarPreviewBridge(event, previewAnchor)) {
+                                    this.#scheduleHideSidebarPreview(65);
+                                } else {
+                                    this.#hideSidebarTreePreview({ immediate: true });
+                                }
+                            }
+                        }
+                    }
                     if (!event.relatedTarget) {
                         this.#setTwistyHover(null);
                         if (target?.ownerDocument === document) this.#parentNavigator?.leaveWindow(event);
                     }
-                    if (gBrowser.tabContainer.contains(target) && !gBrowser.tabContainer.contains(event.relatedTarget)) {
+                    if (
+                        gBrowser.tabContainer.contains(target) &&
+                        !gBrowser.tabContainer.contains(event.relatedTarget)
+                    ) {
                         if (this.tree.hoverExpanded.size && document.documentElement.hasAttribute("tt-nav-open")) {
                             if (!this.#deferredHoverRestoreTimer) {
                                 this.#deferredHoverRestoreTimer = setTimeout(() => {
@@ -5100,6 +5196,9 @@
                 case "mousedown":
                     clearTimeout(this.#hoverExpandTimer);
                     this.#hoverExpandTimer = null;
+                    if (!this.#hoverPreviewRootEl?.contains(target)) {
+                        this.#hideSidebarTreePreview({ immediate: true });
+                    }
                     this.#onTwistyMouse(event);
                     break;
                 case "click":
@@ -7417,6 +7516,12 @@
                 handles.push(
                     patchMethod(tabPanel, "activate", (orig) => function (tab) {
                         self.#previewTab = tab || null;
+                        if (self.#shouldSuppressNativeTabPreview(tab)) {
+                            try {
+                                panelSet.deactivate?.(null, { force: true });
+                            } catch (_) {}
+                            return;
+                        }
                         return orig.call(this, tab);
                     })
                 );
@@ -7440,6 +7545,11 @@
                 const tab = event.target?.closest?.(".tabbrowser-tab") ?? event.target;
                 if (gBrowser.isTab(tab)) {
                     self.#previewTab = tab;
+                    if (self.#shouldSuppressNativeTabPreview(tab)) {
+                        try {
+                            tc?.previewPanel?.deactivate?.(null, { force: true });
+                        } catch (_) {}
+                    }
                 }
             };
             const onPreviewUpdated = (event) => {
@@ -10868,6 +10978,12 @@
         }
 
         #setHoverExpandTarget(node) {
+            if (!isOptEnabled("hoverAutoExpand", false) || isOptEnabled("hoverPreview", true)) {
+                clearTimeout(this.#hoverExpandTimer);
+                this.#hoverExpandTimer = null;
+                this.#hoverExpandTarget = null;
+                return;
+            }
             if (node === this.#hoverExpandTarget) {
                 return;
             }
@@ -10881,6 +10997,8 @@
             this.#hoverExpandTimer = setTimeout(() => {
                 this.#hoverExpandTimer = null;
                 if (
+                    isOptEnabled("hoverAutoExpand", false) &&
+                    !isOptEnabled("hoverPreview", true) &&
                     tree.isNode(node) &&
                     node.matches(":hover") &&
                     tree.isCollapsed(node) &&
@@ -10891,6 +11009,577 @@
                     this.rebuild(true);
                 }
             }, TAB_HOVER_EXPAND_DELAY_MS);
+        }
+
+        #isCollapsedBranchForPreview(node) {
+            const tree = this.tree;
+            const tab = node ? tree.leadOf(node) : null;
+            return Boolean(
+                !this.#stopped &&
+                tab &&
+                !tab.closing &&
+                tree.isNode(node) &&
+                tree.isCollapsed(node) &&
+                node.hasAttribute(ATTR.hasChildren) &&
+                !node.hasAttribute(ATTR.hidden)
+            );
+        }
+
+        #shouldSuppressNativeTabPreview(tab) {
+            if (
+                this.#stopped ||
+                !tab ||
+                !isOptEnabled("hoverPreview", true) ||
+                document.documentElement?.hasAttribute?.("tt-nav-open") ||
+                document.documentElement?.hasAttribute?.("zen-renaming-tab")
+            ) {
+                return false;
+            }
+            const node = this.nodeOf(tab);
+            return this.#isCollapsedBranchForPreview(node);
+        }
+
+        #isPointerInSidebarPreviewBridge(event, anchorTab) {
+            const root = this.#hoverPreviewRootEl;
+            if (!root || root.hidden || !anchorTab?.isConnected) {
+                return false;
+            }
+            const { clientX, clientY } = event || {};
+            if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) {
+                return false;
+            }
+            const tabRect = anchorTab.getBoundingClientRect();
+            const previewRect = root.getBoundingClientRect();
+            if (!tabRect.width || !tabRect.height || !previewRect.width || !previewRect.height) {
+                return false;
+            }
+            if (clientY < tabRect.top - 1 || clientY > tabRect.bottom + 1) {
+                return false;
+            }
+            if (root.dataset.previewSide === "left") {
+                const gapLeft = Math.min(tabRect.left, previewRect.right);
+                const gapRight = Math.max(tabRect.left, previewRect.right);
+                return gapRight - gapLeft <= 20 && clientX >= gapLeft - 1 && clientX <= tabRect.left + 1;
+            }
+            const gapLeft = Math.min(tabRect.right, previewRect.left);
+            const gapRight = Math.max(tabRect.right, previewRect.left);
+            return gapRight - gapLeft <= 20 && clientX >= tabRect.right - 1 && clientX <= gapRight + 1;
+        }
+
+        #detachSidebarPreviewTracking() {
+            const cleanup = this.#hoverPreviewTrackingCleanup;
+            if (cleanup) {
+                this.#hoverPreviewTrackingCleanup = null;
+                cleanup();
+            }
+        }
+
+        #attachSidebarPreviewTracking() {
+            if (this.#hoverPreviewTrackingCleanup) {
+                return;
+            }
+            const sysCapture = { capture: true, mozSystemGroup: true };
+            const onSystemPointer = (ev) => {
+                if (this.#stopped || !this.#hoverPreviewRootEl || this.#hoverPreviewRootEl.hidden) {
+                    this.#detachSidebarPreviewTracking();
+                    return;
+                }
+                const tabMenu = document.getElementById("tabContextMenu");
+                if (tabMenu?.state === "open" || tabMenu?.state === "showing") {
+                    return;
+                }
+                const sourceView = ev.target?.ownerDocument?.defaultView;
+                const sameWin = !sourceView || sourceView === window;
+                let clientX = ev.clientX;
+                let clientY = ev.clientY;
+                if (!sameWin) {
+                    const scale = (sourceView.devicePixelRatio || 1) / (window.devicePixelRatio || 1);
+                    clientX = ev.screenX * scale - window.mozInnerScreenX;
+                    clientY = ev.screenY * scale - window.mozInnerScreenY;
+                }
+                if (sameWin && this.#hoverPreviewRootEl.contains(ev.target)) {
+                    this.#clearHoverPreviewTimers();
+                    return;
+                }
+                const anchorTab = this.tree.leadOf(this.#hoverPreviewAnchorNode);
+                if (sameWin && anchorTab?.contains?.(ev.target)) {
+                    if (ev.target?.closest?.(".tab-close-button, .tab-reset-button, .tab-reset-pin-button")) {
+                        this.#hideSidebarTreePreview({ immediate: true });
+                    } else {
+                        this.#clearHoverPreviewTimers();
+                    }
+                    return;
+                }
+                if (this.#isPointerInSidebarPreviewBridge({ clientX, clientY }, anchorTab)) {
+                    this.#scheduleHideSidebarPreview(65);
+                    return;
+                }
+                this.#hideSidebarTreePreview({ immediate: true });
+            };
+            const onDragStart = () => this.#hideSidebarTreePreview({ immediate: true });
+            const onKeyDown = (ev) => {
+                if (ev.key === "Escape") {
+                    this.#hideSidebarTreePreview({ immediate: true });
+                }
+            };
+            const tabMenu = document.getElementById("tabContextMenu");
+            const onContextHidden = (ev) => {
+                if (ev.target !== tabMenu || this.#stopped || !this.#hoverPreviewRootEl || this.#hoverPreviewRootEl.hidden) {
+                    return;
+                }
+                const anchorTab = this.tree.leadOf(this.#hoverPreviewAnchorNode);
+                if (!this.#hoverPreviewRootEl.matches?.(":hover") && !anchorTab?.matches?.(":hover")) {
+                    this.#hideSidebarTreePreview({ immediate: true });
+                }
+            };
+            window.addEventListener("mousemove", onSystemPointer, sysCapture);
+            window.addEventListener("mouseover", onSystemPointer, sysCapture);
+            window.addEventListener("keydown", onKeyDown, true);
+            gBrowser.tabContainer?.addEventListener?.("dragstart", onDragStart, true);
+            tabMenu?.addEventListener?.("popuphidden", onContextHidden);
+            this.#hoverPreviewTrackingCleanup = () => {
+                window.removeEventListener("mousemove", onSystemPointer, sysCapture);
+                window.removeEventListener("mouseover", onSystemPointer, sysCapture);
+                window.removeEventListener("keydown", onKeyDown, true);
+                gBrowser.tabContainer?.removeEventListener?.("dragstart", onDragStart, true);
+                tabMenu?.removeEventListener?.("popuphidden", onContextHidden);
+            };
+        }
+
+        #clearHoverPreviewTimers() {
+            clearTimeout(this.#hoverPreviewTimer);
+            this.#hoverPreviewTimer = null;
+            clearTimeout(this.#hoverPreviewHideTimer);
+            this.#hoverPreviewHideTimer = null;
+        }
+
+        #hideSidebarTreePreview({ immediate = false } = {}) {
+            clearTimeout(this.#hoverPreviewTimer);
+            this.#hoverPreviewTimer = null;
+            this.#hoverPreviewTarget = null;
+            if (immediate) {
+                clearTimeout(this.#hoverPreviewHideTimer);
+                this.#hoverPreviewHideTimer = null;
+                this.#detachSidebarPreviewTracking();
+                if (this.#hoverPreviewRootEl) {
+                    this.#hoverPreviewRootEl.hidden = true;
+                    this.#hoverPreviewScrollEl?.replaceChildren?.();
+                }
+                this.#hoverPreviewAnchorNode = null;
+                this.#hoverPreviewTargets = new WeakMap();
+            } else {
+                this.#scheduleHideSidebarPreview(65);
+            }
+        }
+
+        #scheduleHideSidebarPreview(delayMs = 65) {
+            if (!this.#hoverPreviewRootEl || this.#hoverPreviewRootEl.hidden) {
+                return;
+            }
+            clearTimeout(this.#hoverPreviewHideTimer);
+            this.#hoverPreviewHideTimer = setTimeout(() => {
+                this.#hoverPreviewHideTimer = null;
+                if (this.#stopped || !this.#hoverPreviewRootEl) {
+                    return;
+                }
+                const tabMenu = document.getElementById("tabContextMenu");
+                if (tabMenu?.state === "open" || tabMenu?.state === "showing") {
+                    return;
+                }
+                const anchorTab = this.tree.leadOf(this.#hoverPreviewAnchorNode);
+                if (
+                    this.#hoverPreviewRootEl.matches?.(":hover") ||
+                    (anchorTab?.matches?.(":hover") &&
+                        !anchorTab.querySelector?.(":is(.tab-close-button, .tab-reset-button, .tab-reset-pin-button):hover"))
+                ) {
+                    return;
+                }
+                this.#hideSidebarTreePreview({ immediate: true });
+            }, delayMs);
+        }
+
+        #destroySidebarTreePreview() {
+            this.#detachSidebarPreviewTracking();
+            this.#clearHoverPreviewTimers();
+            this.#hoverPreviewTarget = null;
+            this.#hoverPreviewAnchorNode = null;
+            this.#hoverPreviewTargets = new WeakMap();
+            this.#hoverPreviewRootEl?.remove?.();
+            this.#hoverPreviewRootEl = null;
+            this.#hoverPreviewScrollEl = null;
+        }
+
+        #resolveSidebarPreviewScheme() {
+            const root = document.documentElement;
+            if (
+                root?.getAttribute?.("lwthemetextcolor") === "bright" ||
+                root?.getAttribute?.("zen-should-be-dark-mode") === "true" ||
+                root?.getAttribute?.("zen-private-window") === "true"
+            ) {
+                return "dark";
+            }
+            if (root?.getAttribute?.("lwthemetextcolor") === "dark") {
+                return "light";
+            }
+            try {
+                const toolbox = document.getElementById("navigator-toolbox");
+                for (const el of [toolbox, gBrowser.tabContainer, root]) {
+                    const cs = el ? window.getComputedStyle(el) : null;
+                    const scheme = cs?.getPropertyValue?.("--toolbar-color-scheme")?.trim()?.toLowerCase();
+                    if (scheme === "dark" || scheme === "light") {
+                        return scheme;
+                    }
+                    const colorScheme = cs?.colorScheme?.trim()?.toLowerCase();
+                    if (colorScheme === "dark" || colorScheme === "light") {
+                        return colorScheme;
+                    }
+                }
+            } catch (_) {}
+            return "dark";
+        }
+
+        #ensureSidebarPreviewElements() {
+            if (this.#hoverPreviewRootEl?.isConnected) {
+                return { root: this.#hoverPreviewRootEl, scroll: this.#hoverPreviewScrollEl };
+            }
+            const htmlCreate = (tag, className, text) => {
+                const el = document.createElementNS("http://www.w3.org/1999/xhtml", tag);
+                if (className) el.className = className;
+                if (text) el.textContent = text;
+                return el;
+            };
+            const root = htmlCreate("div", "tt-nav-preview tt-sidebar-tree-preview");
+            root.id = SIDEBAR_PREVIEW_ID;
+            root.setAttribute("role", "tooltip");
+            root.hidden = true;
+            const scroll = htmlCreate("div", "tt-nav-preview-scroll tt-sidebar-tree-preview-scroll");
+            root.append(scroll);
+            document.documentElement.append(root);
+
+            root.addEventListener("mouseenter", () => {
+                this.#clearHoverPreviewTimers();
+            });
+            root.addEventListener("mouseleave", (ev) => {
+                const anchorTab = this.tree.leadOf(this.#hoverPreviewAnchorNode);
+                if (
+                    anchorTab?.contains?.(ev.relatedTarget) ||
+                    anchorTab === ev.relatedTarget
+                ) {
+                    this.#clearHoverPreviewTimers();
+                    return;
+                }
+                const tabMenu = document.getElementById("tabContextMenu");
+                if (tabMenu?.state === "open" || tabMenu?.state === "showing") {
+                    return;
+                }
+                if (this.#isPointerInSidebarPreviewBridge(ev, anchorTab)) {
+                    this.#scheduleHideSidebarPreview(65);
+                    return;
+                }
+                this.#hideSidebarTreePreview({ immediate: true });
+            });
+            root.addEventListener("click", (ev) => {
+                if (this.#stopped || ev.button !== 0 || ev.defaultPrevented) {
+                    return;
+                }
+                if (ev.originalTarget?.closest?.("scrollbar")) {
+                    return;
+                }
+                const closeBtn = ev.target?.closest?.(".tt-sidebar-preview-close");
+                const li = ev.target?.closest?.("li");
+                const targetTab = li ? this.#hoverPreviewTargets.get(li) : null;
+                if (!targetTab || !targetTab.isConnected || targetTab.closing) {
+                    return;
+                }
+                ev.preventDefault();
+                ev.stopPropagation();
+                if (closeBtn) {
+                    try {
+                        gBrowser.removeTab(targetTab, { animate: true });
+                    } catch (_) {}
+                    window.requestAnimationFrame(() => {
+                        if (!this.#stopped) {
+                            this.#refreshSidebarTreePreviewIfOpen();
+                        }
+                    });
+                    return;
+                }
+                this.#hideSidebarTreePreview({ immediate: true });
+                this.focusTab(targetTab);
+            });
+            root.addEventListener("contextmenu", (ev) => {
+                const li = ev.target?.closest?.("li");
+                const targetTab = li ? this.#hoverPreviewTargets.get(li) : null;
+                if (!targetTab || !targetTab.isConnected || targetTab.closing) {
+                    return;
+                }
+                ev.preventDefault();
+                ev.stopPropagation();
+                const node = this.tree.nodeOf(targetTab);
+                const isSelf = li.hasAttribute("data-self");
+                const branch = Boolean(
+                    isSelf ||
+                    targetTab.hasAttribute(ATTR.virtualGroup) ||
+                    (node && this.tree.isCollapsed(node) && this.tree.hasChildren(node))
+                );
+                this.openTreeContextMenu(targetTab, ev.screenX, ev.screenY, { branch });
+            });
+
+            this.#hoverPreviewRootEl = root;
+            this.#hoverPreviewScrollEl = scroll;
+            return { root, scroll };
+        }
+
+        #placeSidebarTreePreview(anchorTab) {
+            const root = this.#hoverPreviewRootEl;
+            if (!root || !anchorTab?.isConnected) {
+                return;
+            }
+            const tabRect = anchorTab.getBoundingClientRect();
+            const sidebarEl = document.getElementById("navigator-toolbox") || gBrowser.tabContainer;
+            const sidebarRect = sidebarEl?.getBoundingClientRect?.() ?? tabRect;
+            let isRight = document.documentElement?.getAttribute?.("zen-right-side") === "true";
+            if (!isRight) {
+                try {
+                    isRight = Boolean(Services.prefs.getBoolPref("zen.tabs.vertical.right-side", false));
+                } catch (_) {}
+            }
+            const anchorLeft = Math.min(tabRect.left, sidebarRect.left);
+            const anchorRight = Math.max(tabRect.right, sidebarRect.right);
+            const rightSpace = Math.max(0, window.innerWidth - anchorRight);
+            const leftSpace = Math.max(0, anchorLeft);
+            const useLeft = isRight
+                ? leftSpace >= 160 || leftSpace >= rightSpace
+                : rightSpace < 220 && leftSpace > rightSpace;
+            const maxWidth = Math.min(360, Math.max(160, (useLeft ? leftSpace : rightSpace) - 8));
+            const maxHeight = Math.min(440, Math.max(120, window.innerHeight - 16));
+            root.dataset.previewSide = useLeft ? "left" : "right";
+            root.style.setProperty("--tt-nav-preview-width", `${maxWidth}px`);
+            root.style.setProperty("--tt-nav-preview-height", `${maxHeight}px`);
+            root.style.left = useLeft ? "auto" : `${anchorRight}px`;
+            root.style.right = useLeft ? `${Math.max(0, window.innerWidth - anchorLeft)}px` : "auto";
+            root.style.top = "8px";
+            const previewHeight = root.getBoundingClientRect().height || 0;
+            const clampedTop = Math.max(8, Math.min(tabRect.top, window.innerHeight - previewHeight - 8));
+            root.style.top = `${clampedTop}px`;
+        }
+
+        #showSidebarTreePreview(node) {
+            if (
+                this.#stopped ||
+                !isOptEnabled("hoverPreview", true) ||
+                document.documentElement?.hasAttribute?.("tt-nav-open") ||
+                document.documentElement?.hasAttribute?.("zen-renaming-tab") ||
+                gBrowser.tabContainer?.hasAttribute?.("movingtab") ||
+                !this.#isCollapsedBranchForPreview(node)
+            ) {
+                this.#hideSidebarTreePreview({ immediate: true });
+                return;
+            }
+            const tabMenu = document.getElementById("tabContextMenu");
+            if (tabMenu?.state === "open" || tabMenu?.state === "showing") {
+                return;
+            }
+            const tree = this.tree;
+            const anchorTab = tree.leadOf(node);
+            const descendants = tree.descendantsOf(node, true);
+            if (!anchorTab || !descendants.length) {
+                this.#hideSidebarTreePreview({ immediate: true });
+                return;
+            }
+            try {
+                gBrowser.tabContainer?.previewPanel?.deactivate?.(null, { force: true });
+            } catch (_) {}
+
+            const { root, scroll } = this.#ensureSidebarPreviewElements();
+            const htmlCreate = (tag, className, text) => {
+                const el = document.createElementNS("http://www.w3.org/1999/xhtml", tag);
+                if (className) el.className = className;
+                if (text) el.textContent = text;
+                return el;
+            };
+            const list = htmlCreate("ul");
+            const tabPanel = gBrowser.tabContainer?.previewPanel?.tabPanel;
+            const rootDepth = tree.depthOf(node);
+            const selectedTab = gBrowser.selectedTab;
+            let maxIndent = 1;
+            const nextTargets = new WeakMap();
+            const closeLabel = i18n?.strings?.tabSort?.closeTab || "Close tab";
+
+            const applyFavicon = (img, tab) => {
+                const spec = resolveTabFaviconSpec(tab, window);
+                const paint = spec?.customPaint || spec?.paint || null;
+                const candidates = Array.isArray(spec?.sources) && spec.sources.length
+                    ? spec.sources
+                    : [DEFAULT_TAB_FAVICON];
+                if (Array.isArray(TAB_FAVICON_PAINT_PROPS) && TAB_FAVICON_PAINT_PROPS.length) {
+                    img.style.cssText += `; -moz-context-properties: ${TAB_FAVICON_PAINT_PROPS.join(", ")}`;
+                }
+                let idx = 0;
+                const tryNext = () => {
+                    while (idx < candidates.length) {
+                        const raw = candidates[idx++];
+                        const adapted = paint ? adaptSvgUriForImg(raw, paint) : raw;
+                        if (adapted) {
+                            img.src = adapted;
+                            return;
+                        }
+                    }
+                    img.src = DEFAULT_TAB_FAVICON;
+                };
+                img.addEventListener("error", tryNext);
+                tryNext();
+            };
+
+            for (const entry of [node, ...descendants]) {
+                const depth = Math.max(0, tree.depthOf(entry) - rootDepth);
+                maxIndent = Math.max(maxIndent, depth);
+                for (const tab of tree.membersOf(entry)) {
+                    if (!tab || tab.closing) {
+                        continue;
+                    }
+                    const item = htmlCreate("li");
+                    item.style.setProperty("--tt-nav-preview-depth", depth);
+                    if (entry === node) {
+                        item.setAttribute("data-self", "");
+                    }
+                    if (tab === selectedTab) {
+                        item.setAttribute("data-active", "true");
+                    }
+                    const fav = htmlCreate("img", "tt-sidebar-preview-favicon");
+                    fav.alt = "";
+                    fav.decoding = "async";
+                    applyFavicon(fav, tab);
+
+                    const body = htmlCreate("div", "tt-sidebar-preview-body");
+                    const label = this.#extractDisplayLabel(tab) || tab.label || tab.getAttribute?.("label") || "Tab";
+                    body.append(htmlCreate("bdi", "tt-nav-preview-title", label));
+                    let address = "";
+                    if (tab.hasAttribute(ATTR.virtualGroup)) {
+                        const meta = this.#getVirtualMeta(tab, true);
+                        if (meta?.sourceUrl) {
+                            address = tabPanel?.getPrettyURI?.(meta.sourceUrl) ?? prettySourceHost(meta.sourceUrl);
+                        }
+                    } else {
+                        const uri = tab.linkedBrowser?.currentURI;
+                        if (uri?.spec && !uri.schemeIs("data")) {
+                            address = tabPanel?.getPrettyURI?.(uri.spec) ?? prettySourceHost(uri.spec);
+                        }
+                    }
+                    if (address) {
+                        const loc = htmlCreate("bdi", "tt-nav-preview-url", address);
+                        loc.dir = "ltr";
+                        body.append(loc);
+                    }
+                    item.append(fav, body);
+
+                    if (entry === node) {
+                        const countText = anchorTab.querySelector(".tt-count")?.textContent?.trim() || String(descendants.length);
+                        item.append(htmlCreate("span", "tt-sidebar-preview-badge", countText));
+                    } else {
+                        const closeBtn = htmlCreate("button", "tt-sidebar-preview-close");
+                        closeBtn.type = "button";
+                        closeBtn.setAttribute("aria-label", closeLabel);
+                        closeBtn.title = closeLabel;
+                        item.append(closeBtn);
+                    }
+                    nextTargets.set(item, tab);
+                    list.append(item);
+                }
+            }
+
+            const prevScroll = this.#hoverPreviewAnchorNode === node ? scroll.scrollTop : 0;
+            this.#hoverPreviewTargets = nextTargets;
+            this.#hoverPreviewAnchorNode = node;
+            root.dataset.colorScheme = this.#resolveSidebarPreviewScheme();
+            root.dir = isSidebarRtl() ? "rtl" : "ltr";
+            root.lang = i18n?.locale || "";
+            list.style.setProperty("--tt-nav-preview-max-depth", maxIndent);
+            scroll.replaceChildren(list);
+            root.hidden = false;
+            scroll.scrollTop = prevScroll;
+            this.#placeSidebarTreePreview(anchorTab);
+            this.#attachSidebarPreviewTracking();
+        }
+
+        #refreshSidebarTreePreviewIfOpen() {
+            if (!this.#hoverPreviewRootEl || this.#hoverPreviewRootEl.hidden) {
+                return;
+            }
+            const node = this.#hoverPreviewAnchorNode;
+            if (!isOptEnabled("hoverPreview", true) || !this.#isCollapsedBranchForPreview(node)) {
+                this.#hideSidebarTreePreview({ immediate: true });
+                return;
+            }
+            this.#showSidebarTreePreview(node);
+        }
+
+        #handleSidebarPreviewHover(event, target, tab, node) {
+            if (!isOptEnabled("hoverPreview", true)) {
+                if (this.#hoverPreviewRootEl && !this.#hoverPreviewRootEl.hidden) {
+                    this.#hideSidebarTreePreview({ immediate: true });
+                }
+                clearTimeout(this.#hoverPreviewTimer);
+                this.#hoverPreviewTimer = null;
+                this.#hoverPreviewTarget = null;
+                return;
+            }
+            if (
+                document.documentElement?.hasAttribute?.("tt-nav-open") ||
+                document.documentElement?.hasAttribute?.("zen-renaming-tab") ||
+                gBrowser.tabContainer?.hasAttribute?.("movingtab") ||
+                event.buttons
+            ) {
+                this.#hideSidebarTreePreview({ immediate: true });
+                return;
+            }
+            const onIgnoredChildControl = Boolean(
+                target?.closest?.(".tab-close-button, .tab-reset-button, .tab-reset-pin-button")
+            );
+            const previewVisible = Boolean(this.#hoverPreviewRootEl && !this.#hoverPreviewRootEl.hidden);
+            if (previewVisible) {
+                const anchorTab = this.tree.leadOf(this.#hoverPreviewAnchorNode);
+                if (tab && tab === anchorTab && !onIgnoredChildControl) {
+                    clearTimeout(this.#hoverPreviewHideTimer);
+                    this.#hoverPreviewHideTimer = null;
+                    try {
+                        gBrowser.tabContainer?.previewPanel?.deactivate?.(null, { force: true });
+                    } catch (_) {}
+                    return;
+                }
+                if (!tab && this.#isPointerInSidebarPreviewBridge(event, anchorTab)) {
+                    this.#scheduleHideSidebarPreview(65);
+                    return;
+                }
+                this.#hideSidebarTreePreview({ immediate: true });
+            }
+            if (tab && !onIgnoredChildControl && this.#isCollapsedBranchForPreview(node)) {
+                try {
+                    gBrowser.tabContainer?.previewPanel?.deactivate?.(null, { force: true });
+                } catch (_) {}
+                if (node === this.#hoverPreviewTarget && this.#hoverPreviewTimer) {
+                    return;
+                }
+                clearTimeout(this.#hoverPreviewTimer);
+                this.#hoverPreviewTimer = null;
+                this.#hoverPreviewTarget = node;
+                this.#hoverPreviewTimer = setTimeout(() => {
+                    this.#hoverPreviewTimer = null;
+                    if (
+                        isOptEnabled("hoverPreview", true) &&
+                        !this.#stopped &&
+                        this.#hoverPreviewTarget === node &&
+                        node.matches?.(":hover") &&
+                        this.#isCollapsedBranchForPreview(node)
+                    ) {
+                        this.#showSidebarTreePreview(node);
+                    }
+                }, 320);
+                return;
+            }
+            clearTimeout(this.#hoverPreviewTimer);
+            this.#hoverPreviewTimer = null;
+            this.#hoverPreviewTarget = null;
         }
 
         #keepSelectedHoverBranchesOpen(selectedNode) {
@@ -10927,6 +11616,7 @@
             event.stopPropagation();
             event.preventDefault();
             if (event.type === "click") {
+                this.#hideSidebarTreePreview({ immediate: true });
                 this.toggleCollapsed(this.nodeOf(tab));
             }
         }
@@ -11331,6 +12021,7 @@
             this.#invalidateNativeFocusableItems();
             this.#parentNavigator?.refreshBulkState();
             this.#scrollPersistence?.refreshTargets?.();
+            this.#refreshSidebarTreePreviewIfOpen();
             this.store.persistAll();
             for (const t of gBrowser.tabs || []) {
                 if (t && !t.closing && this.#adoptingOutTabs.has(t)) {

@@ -8,7 +8,7 @@
   <p><strong>將 Zen Browser 原生垂直分頁列升級為脈絡分明的樹狀分頁，支援自動上下層歸樹、側緣導覽面板、AI 智慧整理與 42 種語言母語級在地化</strong></p>
 
   <p>
-    <a href="https://github.com/realSilasYang/AI-Tabs-Tree/commits/main"><img src="https://img.shields.io/badge/version-1.2.1-faad14?style=flat-square" alt="最新版本"></a>
+    <a href="https://github.com/realSilasYang/AI-Tabs-Tree/commits/main"><img src="https://img.shields.io/badge/version-1.2.2-faad14?style=flat-square" alt="最新版本"></a>
     <a href="../LICENSE"><img src="https://img.shields.io/github/license/realSilasYang/AI-Tabs-Tree?style=flat-square" alt="開源授權"></a>
     <a href="https://zen-browser.app/"><img src="https://img.shields.io/badge/Zen%20Browser-%E5%9E%82%E7%9B%B4%E5%88%86%E9%A0%81%E5%88%97-1f1d23?style=flat-square" alt="Zen Browser 平台"></a>
     <a href="https://github.com/CosmoCreeper/Sine"><img src="https://img.shields.io/badge/Sine%20Mod-%E6%94%AF%E6%8F%B4%E7%86%B1%E5%8D%B8%E8%BC%89-3b82f6?style=flat-square" alt="Sine 模組支援"></a>

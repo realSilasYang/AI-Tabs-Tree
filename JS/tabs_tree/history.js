@@ -1275,8 +1275,9 @@
             createTabHistoryFeature,
             removeWidgetsForUninstall(ServicesRef, CUI) {
                 const c = CUI || getCustomizableUI();
+                const allWidgetIds = [TAB_BACK_WIDGET_ID, TAB_FORWARD_WIDGET_ID, "tt-navigator-toggle-button"];
                 if (c) {
-                    for (const id of [TAB_BACK_WIDGET_ID, TAB_FORWARD_WIDGET_ID]) {
+                    for (const id of allWidgetIds) {
                         try {
                             c.removeWidgetFromArea?.(id);
                         } catch (_) {}
@@ -1287,9 +1288,9 @@
                 }
                 try {
                     const raw = ServicesRef?.prefs?.getStringPref?.("browser.uiCustomization.state", "");
-                    if (raw && (raw.includes(TAB_BACK_WIDGET_ID) || raw.includes(TAB_FORWARD_WIDGET_ID))) {
+                    if (raw && allWidgetIds.some((id) => raw.includes(id))) {
                         const parsed = JSON.parse(raw);
-                        const removeIds = new Set([TAB_BACK_WIDGET_ID, TAB_FORWARD_WIDGET_ID]);
+                        const removeIds = new Set(allWidgetIds);
                         if (parsed?.placements && typeof parsed.placements === "object") {
                             for (const [area, list] of Object.entries(parsed.placements)) {
                                 if (Array.isArray(list)) {

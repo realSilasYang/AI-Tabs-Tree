@@ -8383,6 +8383,349 @@
             title: "Restore tab bar scroll position on window open",
             desc: "Remembers the vertical tab bar’s scroll position when closing a window and restores it on reopen instead of jumping to the active tab.",
         };
+        const hvr = (title, desc) => ({ title, desc });
+        const HOVER_AUTO_EXPAND_BASE_EN = hvr(
+            "Auto-expand collapsed tabs on hover",
+            "Temporarily expands a collapsed branch when hovering its tab, and collapses it again when the pointer leaves."
+        );
+        const HOVER_AUTO_EXPAND_OVERRIDES = {
+            "en-US": HOVER_AUTO_EXPAND_BASE_EN,
+            "en-GB": hvr(
+                "Auto-expand collapsed tabs on hover",
+                "Temporarily expands a collapsed branch when hovering over its tab, and collapses it again when the pointer leaves."
+            ),
+            "zh-CN": hvr(
+                "悬停折叠标签自动展开",
+                "鼠标悬停在已折叠的分支标签上片刻后自动展开，移出标签栏后恢复折叠；关闭可避免悬停自动展开与收起。"
+            ),
+            "zh-TW": hvr(
+                "懸停摺疊分頁自動展開",
+                "滑鼠懸停於已摺疊的分支分頁片刻後自動展開，移出分頁列後恢復摺疊；關閉可避免懸停自動展開與收合。"
+            ),
+            ja: hvr(
+                "折りたたんだタブにカーソルを合わせたら自動展開",
+                "折りたたんだ親タブにカーソルを少し留めると一時的に展開し、タブバーから離れると元の折りたたみ状態に戻ります。"
+            ),
+            ko: hvr(
+                "접힌 탭에 마우스를 올리면 자동으로 펼치기",
+                "접혀 있는 상위 탭 위에 잠시 커서를 올리면 트리를 일시적으로 펼치고, 탭 표시줄을 벗어나면 다시 접습니다."
+            ),
+            de: hvr(
+                "Eingeklappte Tabs beim Zeigen automatisch ausklappen",
+                "Klappt einen eingeklappten Zweig beim Verweilen auf dem Tab vorübergehend aus und beim Verlassen der Tableiste wieder ein."
+            ),
+            fr: hvr(
+                "Déplier les onglets repliés au survol",
+                "Déplie temporairement une branche repliée au survol de son onglet, puis la replie lorsque le pointeur quitte la barre d’onglets."
+            ),
+            "es-ES": hvr(
+                "Expandir pestañas contraídas al pasar el ratón",
+                "Expande temporalmente una rama contraída al detener el puntero sobre su pestaña y la vuelve a contraer al salir de la barra."
+            ),
+            "pt-BR": hvr(
+                "Expandir abas recolhidas ao passar o mouse",
+                "Expande temporariamente um ramo recolhido ao repousar o cursor na aba e o recolhe novamente ao sair da barra de abas."
+            ),
+            "pt-PT": hvr(
+                "Expandir separadores recolhidos ao passar o rato",
+                "Expande temporariamente um ramo recolhido ao pairar sobre o separador e volta a recolhê-lo quando o cursor sai da barra."
+            ),
+            it: hvr(
+                "Espandi le schede compresse al passaggio del mouse",
+                "Espande temporaneamente un ramo compresso sostando con il cursore sulla scheda e lo richiude quando il puntatore esce dalla barra."
+            ),
+            ru: hvr(
+                "Разворачивать свёрнутые вкладки при наведении",
+                "Временно раскрывает свёрнутую ветвь при наведении курсора на вкладку и снова сворачивает её, когда указатель покидает панель вкладок."
+            ),
+            uk: hvr(
+                "Розгортати згорнуті вкладки при наведенні",
+                "Тимчасово розгортає згорнуту гілку під час наведення курсора на вкладку й знову згортає її, щойно вказівник залишає панель вкладок."
+            ),
+            pl: hvr(
+                "Automatycznie rozwijaj zwinięte karty po najechaniu",
+                "Tymczasowo rozwija zwiniętą gałąź po zatrzymaniu kursora nad kartą i ponownie ją zwija po opuszczeniu paska kart."
+            ),
+            nl: hvr(
+                "Ingeklapte tabbladen automatisch uitklappen bij aanwijzen",
+                "Klapt een ingeklapte tak tijdelijk uit bij aanwijzen van het tabblad en klapt deze weer in zodra de cursor de tabbalk verlaat."
+            ),
+            tr: hvr(
+                "Üzerine gelince daraltılmış sekmeleri otomatik aç",
+                "İmleç daraltılmış bir dal sekmesinin üzerinde beklediğinde dalı geçici olarak açar, sekme çubuğundan çıkınca yeniden daraltır."
+            ),
+            vi: hvr(
+                "Tự động mở rộng thẻ đã thu gọn khi di chuột",
+                "Tạm thời mở rộng nhánh đang thu gọn khi giữ con trỏ trên thẻ và tự thu lại khi rời khỏi thanh thẻ."
+            ),
+            id: hvr(
+                "Otomatis buka tab yang diciutkan saat diarahkan kursor",
+                "Membuka sementara cabang yang diciutkan saat kursor berhenti di tab tersebut, lalu menciutkannya kembali saat kursor keluar dari bilah tab."
+            ),
+            th: hvr(
+                "ขยายแท็บที่ยุบอยู่โดยอัตโนมัติเมื่อชี้เมาส์",
+                "ขยายกิ่งที่ยุบอยู่ชั่วคราวเมื่อชี้เมาส์ค้างไว้บนแท็บ และยุบกลับโดยอัตโนมัติเมื่อเลื่อนเมาส์ออกจากแถบแท็บ"
+            ),
+            ar: hvr(
+                "توسيع التبويبات المطوية تلقائيًا عند التمرير",
+                "يوسّع الفرع المطوي مؤقتًا عند توقف المؤشر فوق تبويبه، ويعيد طيّه عند خروج المؤشر من شريط التبويبات."
+            ),
+            fa: hvr(
+                "باز شدن خودکار برگه‌های جمع‌شده هنگام قرارگیری نشانگر",
+                "با مکث نشانگر روی برگه جمع‌شده، شاخه را موقتاً باز می‌کند و با خروج نشانگر از نوار برگه‌ها دوباره جمع می‌شود."
+            ),
+            he: hvr(
+                "הרחבה אוטומטית של לשוניות מכווצות בריחוף",
+                "מרחיב זמנית ענף מכווץ בעת השהיית הסמן מעל הלשונית, ומכווץ אותו חזרה עם עזיבת סרגל הלשוניות."
+            ),
+            cs: hvr(
+                "Automaticky rozbalit sbalené panely při najetí myší",
+                "Při podržení kurzoru nad sbaleným panelem dočasně rozbalí jeho větev a po opuštění lišty panelů ji znovu sbalí."
+            ),
+            sk: hvr(
+                "Automaticky rozbaliť zbalené karty pri ukázaní myšou",
+                "Pri podržaní kurzora nad zbalenou kartou dočasne rozbalí jej vetvu a po opustení lišty kariet ju znova zbalí."
+            ),
+            hu: hvr(
+                "Összecsukott lapok automatikus kibontása rámutatáskor",
+                "Ideiglenesen kibontja az összecsukott ágat, ha az egér a lap fölött időzik, majd visszacsukja, amint elhagyja a lapsávot."
+            ),
+            ro: hvr(
+                "Extinde automat filele restrânse la trecerea cursorului",
+                "Extinde temporar o ramură restrânsă când cursorul zăbovește pe filă și o restrânge la loc la ieșirea din bara de file."
+            ),
+            bg: hvr(
+                "Автоматично разгъване на свити раздели при посочване",
+                "Временно разгъва свит клон при задържане на курсора върху раздела и го свива отново при напускане на лентата с раздели."
+            ),
+            da: hvr(
+                "Udvid sammenfoldede faner automatisk ved hover",
+                "Udvider midlertidigt en sammenfoldet gren, når markøren hviler på fanen, og folder den ind igen, når markøren forlader fanelinjen."
+            ),
+            "sv-SE": hvr(
+                "Fäll ut hopfällda flikar automatiskt vid hovring",
+                "Fäller tillfälligt ut en hopfälld gren när pekaren vilar över fliken och fäller ihop den igen när pekaren lämnar flikfältet."
+            ),
+            nb: hvr(
+                "Utvid sammenslåtte faner automatisk ved pekerføring",
+                "Utvider en sammenslått gren midlertidig når pekeren hviler på fanen, og slår den sammen igjen når pekeren forlater fanelinjen."
+            ),
+            "nn-NO": hvr(
+                "Utvid samanlagde faner automatisk når peikaren kviler",
+                "Utvidar ei samanlagd grein mellombels når peikaren kviler på fana, og slår henne saman att når peikaren forlèt fanelinja."
+            ),
+            fi: hvr(
+                "Laajenna supistetut välilehdet automaattisesti osoitettaessa",
+                "Laajentaa supistetun haaran tilapäisesti, kun osoitin pysähtyy välilehden päälle, ja supistaa sen takaisin osoittimen poistuessa välilehtipalkista."
+            ),
+            et: hvr(
+                "Laienda ahendatud kaardid kursorit peal hoides automaatselt",
+                "Laiendab ahendatud haru ajutiselt, kui kursor kaardil peatub, ja ahendab selle uuesti, kui kursor kaardiribalt lahkub."
+            ),
+            lt: hvr(
+                "Automatiškai išskleisti suskleistas korteles užvedus žymeklį",
+                "Laikinai išskleidžia suskleistą šaką užlaikius žymeklį ant kortelės ir vėl ją suskleidžia žymekliui palikus kortelių juostą."
+            ),
+            el: hvr(
+                "Αυτόματη ανάπτυξη συμπτυγμένων καρτελών με αιώρηση",
+                "Αναπτύσσει προσωρινά έναν συμπτυγμένο κλάδο όταν ο δείκτης σταθεί πάνω στην καρτέλα και τον συμπτύσσει ξανά μόλις φύγει από τη γραμμή καρτελών."
+            ),
+            ca: hvr(
+                "Desplega automàticament les pestanyes plegades en passar-hi el ratolí",
+                "Desplega temporalment una branca plegada en aturar el punter sobre la pestanya i la torna a plegar quan surt de la barra de pestanyes."
+            ),
+            eu: hvr(
+                "Zabaldu tolestutako fitxak automatikoki gainetik pasatzean",
+                "Tolestutako adarra aldi baterako zabaltzen du kurtsorea fitxaren gainean geratzean, eta berriro tolesten du fitxa-barratik irtetean."
+            ),
+            bs: hvr(
+                "Automatski proširi skupljene kartice pri prelasku mišem",
+                "Privremeno proširuje skupljenu granu kada se pokazivač zadrži na kartici i ponovo je skuplja čim napusti traku s karticama."
+            ),
+            cy: hvr(
+                "Ehangu tabiau sydd wedi’u crebachu wrth hofran",
+                "Mae’n ehangu cangen grebachiedig dros dro wrth aros gyda’r cyrchwr ar y tab, ac yn ei chrebachu eto wrth adael y bar tabiau."
+            ),
+            "ga-IE": hvr(
+                "Leathnaigh cluaisíní laghdaithe go huathoibríoch ar ainliú",
+                "Leathnaíonn sé brainse laghdaithe go sealadach nuair a stopann an cúrsóir os cionn a chluaisín, agus laghdaíonn sé arís é nuair a fhágann an cúrsóir barra na gcluaisíní."
+            ),
+            is: hvr(
+                "Víkka samanbrotna flipa sjálfkrafa við yfirsvif",
+                "Víkkar samanbrotna grein tímabundið þegar bendillinn nemur staðar á flipanum og fellir hana aftur saman þegar farið er af flipastikunni."
+            ),
+        };
+        const HOVER_PREVIEW_BASE_EN = hvr(
+            "Show tree preview tooltip on hover",
+            "Hovering a collapsed branch tab pops up a floating tree preview with clickable child tabs instead of expanding in the sidebar (like Zen folders)."
+        );
+        const HOVER_PREVIEW_OVERRIDES = {
+            "en-US": HOVER_PREVIEW_BASE_EN,
+            "en-GB": hvr(
+                "Show tree preview tooltip on hover",
+                "Hovering over a collapsed branch tab opens a floating tree preview with clickable child tabs instead of expanding in the sidebar (like Zen folders)."
+            ),
+            "zh-CN": hvr(
+                "悬停折叠标签显示树形预览",
+                "鼠标悬停已折叠的分支标签时弹出树形浮窗预览子标签（不展开侧栏，点击可直达或关闭子标签，类似 Zen 文件夹默认悬停效果）。"
+            ),
+            "zh-TW": hvr(
+                "懸停摺疊分頁顯示樹狀預覽",
+                "滑鼠懸停於已摺疊的分支分頁時彈出樹狀浮窗預覽子分頁（不展開側邊欄，點擊可直達或關閉子分頁，類似 Zen 資料夾預設懸停效果）。"
+            ),
+            ja: hvr(
+                "折りたたんだタブのホバー時にツリーをプレビュー表示",
+                "折りたたんだ親タブにカーソルを合わせると、サイドバーを展開せずに子タブの階層をポップアップ表示します（クリックで切り替え・閉じることも可能）。"
+            ),
+            ko: hvr(
+                "접힌 탭에 마우스를 올리면 트리 미리보기 팝업 표시",
+                "접혀 있는 상위 탭에 커서를 올리면 사이드바를 펼치지 않고 하위 탭 트리를 플로팅 팝업으로 보여줍니다(클릭해 바로 이동하거나 닫기 가능)."
+            ),
+            de: hvr(
+                "Baumvorschau beim Zeigen als Schwebe-Popup anzeigen",
+                "Zeigt beim Verweilen auf einem eingeklappten Zweig-Tab eine schwebende Baumvorschau statt die Seitenleiste aufzuklappen (wie bei Zen-Ordnern)."
+            ),
+            fr: hvr(
+                "Afficher l’aperçu de l’arbre au survol",
+                "Affiche une info-bulle flottante listant l’arborescence au survol d’un onglet replié sans déplier la barre latérale (comme les dossiers Zen)."
+            ),
+            "es-ES": hvr(
+                "Mostrar vista previa del árbol al pasar el ratón",
+                "Al detener el puntero sobre una pestaña contraída, abre una ventana emergente con su árbol de subpestañas sin expandir la barra lateral."
+            ),
+            "pt-BR": hvr(
+                "Mostrar pré-visualização da árvore ao passar o mouse",
+                "Ao repousar o cursor em uma aba recolhida, exibe um balão flutuante com toda a subárvore clicável sem expandir a barra lateral."
+            ),
+            "pt-PT": hvr(
+                "Mostrar pré-visualização da árvore ao passar o rato",
+                "Ao pairar sobre um separador recolhido, abre um painel flutuante com a subárvore clicável sem expandir a barra lateral."
+            ),
+            it: hvr(
+                "Mostra anteprima ad albero al passaggio del mouse",
+                "Passando il cursore su una scheda compressa apre un riquadro flottante con l’intero ramo cliccabile senza espandere la barra laterale."
+            ),
+            ru: hvr(
+                "Показывать всплывающий предпросмотр дерева при наведении",
+                "При наведении на свёрнутую вкладку открывает всплывающее окно с деревом дочерних вкладок вместо раскрытия в боковой панели."
+            ),
+            uk: hvr(
+                "Показувати спливний попередній перегляд дерева при наведенні",
+                "Під час наведення на згорнуту вкладку відкриває спливне вікно з деревом дочірніх вкладок замість розгортання на бічній панелі."
+            ),
+            pl: hvr(
+                "Pokazuj dymek podglądu drzewa po najechaniu",
+                "Po zatrzymaniu kursora nad zwiniętą kartą wyświetla pływający podgląd gałęzi z klikalnymi kartami bez rozwijania jej na pasku bocznym."
+            ),
+            nl: hvr(
+                "Boomvoorbeeld tonen in zwevend venster bij aanwijzen",
+                "Toont bij aanwijzen van een ingeklapt tabblad een zwevend boomoverzicht met aanklikbare subtabbladen zonder de zijbalk uit te klappen."
+            ),
+            tr: hvr(
+                "Üzerine gelince dal ağacı önizlemesini göster",
+                "Daraltılmış bir dal sekmesinin üzerine gelindiğinde kenar çubuğunu genişletmeden tıklanabilir alt sekme ağacını açılır balonda gösterir."
+            ),
+            vi: hvr(
+                "Hiện khung xem trước cây khi di chuột lên thẻ thu gọn",
+                "Khi di chuột lên thẻ nhánh đã thu gọn, hiển thị cửa sổ nổi liệt kê cây thẻ con có thể nhấp chọn mà không làm xê dịch thanh bên."
+            ),
+            id: hvr(
+                "Tampilkan pratinjau pohon mengambang saat diarahkan kursor",
+                "Mengarahkan kursor ke tab cabang yang diciutkan akan memunculkan balon pohon tab anak yang dapat diklik tanpa memperluas bilah samping."
+            ),
+            th: hvr(
+                "แสดงตัวอย่างโครงสร้างต้นไม้แบบลอยเมื่อชี้เมาส์",
+                "เมื่อชี้เมาส์บนแท็บกิ่งที่ยุบอยู่ จะแสดงกล่องลอยรายชื่อแท็บย่อยแบบลำดับชั้นที่คลิกเปิดได้โดยไม่ขยายแถบด้านข้าง"
+            ),
+            ar: hvr(
+                "عرض معاينة عائمة للشجرة عند التمرير على التبويب المطوي",
+                "عند التمرير فوق تبويب فرع مطوي تظهر نافذة منبثقة تعرض تفرّع الألسنة القابلة للنقر دون توسيع الشريط الجانبي."
+            ),
+            fa: hvr(
+                "نمایش پیش‌نمایش شناور درخت هنگام قرارگیری نشانگر",
+                "با قرار گرفتن نشانگر روی برگه جمع‌شده، پنجره‌ای شناور از زیرشاخه‌ها بدون باز کردن نوار کناری نمایش داده می‌شود."
+            ),
+            he: hvr(
+                "הצג חלונית תצוגה מקדימה של העץ בריחוף",
+                "ריחוף מעל לשונית ענף מכווצת פותח חלונית צפה עם תת־הלשוניות ללחיצה במקום לפרוש אותן בסרגל הצד."
+            ),
+            cs: hvr(
+                "Zobrazit náhled stromu v plovoucím okně při najetí myší",
+                "Při najetí kurzorem na sbalený panel zobrazí plovoucí okno s celým podstromem bez rozbalování postranní lišty."
+            ),
+            sk: hvr(
+                "Zobraziť náhľad stromu v bubline pri ukázaní myšou",
+                "Pri ukázaní kurzorom na zbalenú kartu otvorí plávajúce okno s klikateľným podstromom bez rozbalenia bočného panela."
+            ),
+            hu: hvr(
+                "Fa előnézet megjelenítése felugró buborékban rámutatáskor",
+                "Összecsukott ágra mutatva lebegő fa-előnézetet nyit meg kattintható aloldalakkal anélkül, hogy kibontaná az oldalsávot."
+            ),
+            ro: hvr(
+                "Afișează previzualizarea arborelui într-o fereastră flotantă",
+                "Trecerea cursorului peste o filă restrânsă deschide un panou flotant cu subfilele arborescente fără a extinde bara laterală."
+            ),
+            bg: hvr(
+                "Показване на изскачащ преглед на дървото при посочване",
+                "При задържане на курсора върху свит раздел показва плаващ списък с подразделите, без да разгъва страничната лента."
+            ),
+            da: hvr(
+                "Vis træforhåndsvisning i pop-op ved hover",
+                "Viser en svævende træoversigt med klikbare underfaner ved hover på en sammenfoldet fane uden at udvide sidebjælken."
+            ),
+            "sv-SE": hvr(
+                "Visa trädets förhandsvisning i popupruta vid hovring",
+                "Visar en svävande trädvy med klickbara underflikar när pekaren vilar på en hopfälld flik utan att fälla ut sidofältet."
+            ),
+            nb: hvr(
+                "Vis flytende treforhåndsvisning ved pekerføring",
+                "Viser en flytende oversikt over undertreet når pekeren hviler på en sammenslått fane, uten å utvide sidestolpen."
+            ),
+            "nn-NO": hvr(
+                "Vis flytande treførehandsvising når peikaren kviler",
+                "Viser ei flytande oversikt over undertreet når peikaren kviler på ei samanlagd fane, utan å utvide sidestolpen."
+            ),
+            fi: hvr(
+                "Näytä puun esikatselu ponnahdusikkunassa osoitettaessa",
+                "Näyttää supistetun haaran välilehdet klikattavana kelluvana puunäkymänä osoitettaessa ilman sivupalkin laajentamista."
+            ),
+            et: hvr(
+                "Kuva kursorit peal hoides puu hüpik-eelvaade",
+                "Kuvab ahendatud kaardil peatudes hõljuva klikitava alampuu eelvaate ilma külgriba laiendamata."
+            ),
+            lt: hvr(
+                "Užvedus žymeklį rodyti medžio peržiūros iššokantį langelį",
+                "Užlaikius žymeklį ant suskleistos kortelės atveria slankųjį pošakio sąrašą neišskleidžiant šoninės juostos."
+            ),
+            el: hvr(
+                "Εμφάνιση αιωρούμενης προεπισκόπησης δέντρου κατά την αιώρηση",
+                "Με αιώρηση πάνω σε συμπτυγμένη καρτέλα ανοίγει αιωρούμενο παράθυρο με τα υποδέντρα χωρίς να αναπτυχθεί η πλαϊνή γραμμή."
+            ),
+            ca: hvr(
+                "Mostra una vista prèvia de l’arbre en passar-hi el ratolí",
+                "En passar el punter sobre una pestanya plegada mostra un quadre flotant amb tot l’arbre clicable sense desplegar la barra lateral."
+            ),
+            eu: hvr(
+                "Erakutsi zuhaitzaren aurrebista flotatzailea gainetik pasatzean",
+                "Tolestutako fitxaren gainean kurtsorea jartzean zuhaitzaren aurrebista klikagarria irekitzen du alboko barra zabaldu gabe."
+            ),
+            bs: hvr(
+                "Prikaži plutajući pregled stabla pri prelasku mišem",
+                "Zadržavanjem miša na skupljenoj kartici otvara plutajući pregled podređenih kartica bez širenja bočne trake."
+            ),
+            cy: hvr(
+                "Dangos rhagolwg coeden wrth hofran",
+                "Mae hofran dros dab wedi’i grebachu yn agor blwch arnofiol gyda’r gangen gyfan i glicio arni heb ehangu’r bar ochr."
+            ),
+            "ga-IE": hvr(
+                "Taispeáin réamhamharc crainn ar snámh ar ainliú",
+                "Nuair a ainlíonn tú os cionn cluaisín laghdaithe osclaítear liosta crann inchliceáilte gan an barra taoibh a leathnú."
+            ),
+            is: hvr(
+                "Sýna fljótandi forskoðun trés við yfirsvif",
+                "Við yfirsvif á samanbrotnum flipa birtist fljótandi gluggi með undirflipum til að smella á án þess að víkka hliðarstikuna."
+            ),
+        };
 
         for (const [localeTag, msg] of Object.entries(MESSAGES)) {
             msg.moveTo =
@@ -8866,6 +9209,14 @@
             };
             const restoreScrollPack = RESTORE_SCROLL_OVERRIDES[localeTag] || RESTORE_SCROLL_BASE_EN;
             msg.restoreScrollPositionTitle = restoreScrollPack.title;
+            const hoverAutoExpandPack =
+                HOVER_AUTO_EXPAND_OVERRIDES[localeTag] ||
+                (localeTag.startsWith("pt") ? HOVER_AUTO_EXPAND_OVERRIDES["pt-BR"] : HOVER_AUTO_EXPAND_BASE_EN);
+            msg.hoverAutoExpandTitle = hoverAutoExpandPack.title;
+            const hoverPreviewPack =
+                HOVER_PREVIEW_OVERRIDES[localeTag] ||
+                (localeTag.startsWith("pt") ? HOVER_PREVIEW_OVERRIDES["pt-BR"] : HOVER_PREVIEW_BASE_EN);
+            msg.hoverPreviewTitle = hoverPreviewPack.title;
             const ctxItemsMeta = [
                 ["menuShowMoveTo", msg.moveTo],
                 ["menuShowToggle", `${msg.collapseTree} / ${msg.expandTree}`],
@@ -8942,6 +9293,8 @@
             };
             msg.settingDescriptions = {
                 ...(msg.settingDescriptions || {}),
+                hoverAutoExpand: hoverAutoExpandPack.desc,
+                hoverPreview: hoverPreviewPack.desc,
                 restoreScrollPosition: restoreScrollPack.desc,
                 navigatorShowMore: navExtraPack.showMoreDesc,
                 toolbarShowTabBack: tabHistory.toolbarBackDesc,

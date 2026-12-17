@@ -8,7 +8,7 @@
   <p><strong>Turn Zen Browser's vertical sidebar into a clean, collapsible tab tree with auto-nesting, an outer-edge navigator, AI organization, and native 42-language localization</strong></p>
 
   <p>
-    <a href="https://github.com/realSilasYang/AI-Tabs-Tree/commits/main"><img src="https://img.shields.io/badge/version-1.2.1-faad14?style=flat-square" alt="Latest version"></a>
+    <a href="https://github.com/realSilasYang/AI-Tabs-Tree/commits/main"><img src="https://img.shields.io/badge/version-1.2.2-faad14?style=flat-square" alt="Latest version"></a>
     <a href="../LICENSE"><img src="https://img.shields.io/github/license/realSilasYang/AI-Tabs-Tree?style=flat-square" alt="License"></a>
     <a href="https://zen-browser.app/"><img src="https://img.shields.io/badge/Zen%20Browser-Vertical%20Tabs-1f1d23?style=flat-square" alt="Zen Browser platform"></a>
     <a href="https://github.com/CosmoCreeper/Sine"><img src="https://img.shields.io/badge/Sine%20Mod-Hot--Unload%20Ready-3b82f6?style=flat-square" alt="Sine Mod support"></a>
@@ -157,6 +157,8 @@ All options in **Settings → Sine Mods → AI Tabs Tree** (or via the **Tab Tre
 | `sine.tabs-tree.virtualGroup` | `true` | Auto-create a virtual branch when opening a 2nd regular tab from the same Essentials or pinned tab |
 | `sine.tabs-tree.virtualDestroyOnEmpty` | `true` | Auto-close a virtual branch once its last sub-tab is closed or moved out |
 | `sine.tabs-tree.dblclickToggle` | `true` | Double-click empty space on a branch row to toggle expand / collapse |
+| `sine.tabs-tree.hoverAutoExpand` | `false` | Temporarily expand collapsed branches on hover and collapse back when the pointer leaves (mutually exclusive with Hover Tree Preview) |
+| `sine.tabs-tree.hoverPreview` | `true` | Pop up a floating tree preview tooltip with clickable child tabs when hovering a collapsed branch instead of expanding in the sidebar |
 | `sine.tabs-tree.statusDot` | `true` | Show audio / blocked / attention indicator dots on collapsed branch icons |
 | `sine.tabs-tree.restoreScrollPosition` | `true` | Restore the vertical tab bar scroll position from the previous session |
 | `sine.tabs-tree.treeStandaloneOrder` | `"mixed"` | Placement between tab trees and standalone tabs during AI Organize and Sort Tabs (`"mixed"` / `"trees-first"` / `"standalone-first"`) |

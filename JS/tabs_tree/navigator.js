@@ -477,6 +477,7 @@
             let slideSettleTimer = 0;
             let pendingSlidePreviewRow = null;
             let shortcutSummoned = false;
+            let manualDrawer = false;
             let scrollbarFadeTimer = 0;
             let scrollbarRestoreTimer = 0;
             let topClipRestoreTimer = 0;
@@ -522,7 +523,7 @@
                             close();
                             return;
                         }
-                        const bounds = measureBounds();
+                        const bounds = measureBounds({ manual: manualDrawer });
                         if (bounds) placePanel(bounds);
                         else close();
                     });
@@ -1347,7 +1348,7 @@
                 }
                 invalidateBoundsCache();
                 if (!panel.hasAttribute("open")) return;
-                const bounds = measureBounds();
+                const bounds = measureBounds({ manual: manualDrawer });
                 if (!bounds) {
                     releaseContextMenu?.();
                     close();
@@ -1925,7 +1926,7 @@
                         }
                     }
                     invalidateBoundsCache();
-                    const nextBounds = measureBounds();
+                    const nextBounds = measureBounds({ manual: manualDrawer });
                     if (!nextBounds) {
                         releaseContextMenu?.();
                         close();
@@ -2179,14 +2180,60 @@
                 return start;
             }
 
-            function measureBounds() {
+            function computeCompactFallbackTop() {
+                const navBar = document.getElementById("nav-bar");
+                if (navBar) {
+                    const st = window.getComputedStyle(navBar);
+                    const nr = navBar.getBoundingClientRect();
+                    if (
+                        st.visibility === "visible" &&
+                        nr.height > 0 &&
+                        nr.bottom > 0 &&
+                        nr.bottom < window.innerHeight * 0.45 &&
+                        nr.right > 24 &&
+                        nr.left < window.innerWidth - 24
+                    ) {
+                        return Math.max(6, Math.ceil(nr.bottom) + 6);
+                    }
+                }
+                const tabbox = document.getElementById("tabbrowser-tabbox");
+                const tr = tabbox?.getBoundingClientRect?.();
+                if (tr && Number.isFinite(tr.top) && tr.top >= 0 && tr.top < window.innerHeight * 0.45) {
+                    return Math.max(6, Math.ceil(tr.top) + 6);
+                }
+                return 6;
+            }
+
+            function measureBounds({ manual = manualDrawer } = {}) {
+                const rightSide = isRightSideTabs();
+                const expandedSidebar = document.documentElement?.getAttribute?.("zen-sidebar-expanded") === "true";
                 const strip = tabStrip.getBoundingClientRect();
                 const sidebar = toolbox?.getBoundingClientRect() ?? strip;
-                if (!strip.width || !strip.height) return null;
+                const offscreen =
+                    !strip.width ||
+                    !strip.height ||
+                    (rightSide
+                        ? Math.min(strip.left, sidebar.left) >= window.innerWidth - 12
+                        : Math.max(strip.right, sidebar.right) <= 12);
 
-                const left = Math.max(0, Math.min(strip.left, sidebar.left));
+                if (offscreen) {
+                    if (!manual) return null;
+                    const drawerWidth = Math.min(280, Math.max(236, Math.round(window.innerWidth * 0.24)));
+                    const edgeInset = 6;
+                    const left = rightSide
+                        ? Math.max(16, window.innerWidth - edgeInset - drawerWidth)
+                        : edgeInset;
+                    const right = rightSide
+                        ? Math.max(left + 120, window.innerWidth - edgeInset)
+                        : Math.min(window.innerWidth - 16, left + drawerWidth);
+                    const top = computeCompactFallbackTop();
+                    const bottom = Math.max(top + 120, window.innerHeight - 6);
+                    return { left, right, top, bottom, drawerExpanded: true, floatingDrawer: true };
+                }
+
+                let left = Math.max(0, Math.min(strip.left, sidebar.left));
                 let right = Math.min(window.innerWidth, Math.max(strip.right, sidebar.right));
-                if (isRightSideTabs() && window.innerWidth - right > 0 && window.innerWidth - right <= 2) {
+                if (rightSide && window.innerWidth - right > 0 && window.innerWidth - right <= 2) {
                     right = window.innerWidth;
                 }
                 if (left >= right) return null;
@@ -2239,12 +2286,64 @@
                 const bottom = Math.min(window.innerHeight, tabAreaBottom, sidebar.bottom);
                 if (top >= bottom) return null;
 
-                return { left, right, top, bottom };
+                let drawerExpanded = false;
+                let floatingDrawer = false;
+                if (!expandedSidebar && manual) {
+                    const targetWidth = Math.min(
+                        Math.max(right - left, 260),
+                        Math.max(200, window.innerWidth - 24)
+                    );
+                    if (rightSide) {
+                        left = Math.max(8, right - targetWidth);
+                    } else {
+                        right = Math.min(window.innerWidth - 8, left + targetWidth);
+                    }
+                    drawerExpanded = true;
+                    floatingDrawer = true;
+                }
+
+                return { left, right, top, bottom, drawerExpanded, floatingDrawer };
             }
 
             function onChromePointer(event) {
-                if (event.target?.ownerDocument === document) {
-                    recordPointer(event);
+                if (event.target?.ownerDocument !== document) {
+                    return;
+                }
+                recordPointer(event);
+                if (
+                    event.type === "mousedown" &&
+                    shortcutSummoned &&
+                    !isLocked() &&
+                    !releaseContextMenu &&
+                    panel.hasAttribute("open")
+                ) {
+                    const hit = event.target;
+                    if (
+                        !panel.contains(hit) &&
+                        !preview.contains(hit) &&
+                        !hit?.closest?.("menupopup, panel, dialog, #tt-sort-confirm-overlay")
+                    ) {
+                        shortcutSummoned = false;
+                        dismiss();
+                    }
+                }
+            }
+
+            function onContentMouseDown(event) {
+                const source = event.target?.ownerDocument?.defaultView;
+                if (
+                    !event.isTrusted ||
+                    !source ||
+                    source === window ||
+                    releaseContextMenu ||
+                    isLocked() ||
+                    !panel.hasAttribute("open")
+                ) {
+                    return;
+                }
+                if (shortcutSummoned) {
+                    shortcutSummoned = false;
+                    dismiss();
                 }
             }
 
@@ -2266,11 +2365,16 @@
                 slidingOpen = false;
                 pendingSlidePreviewRow = null;
                 shortcutSummoned = false;
+                manualDrawer = false;
                 lastAppliedBounds = null;
                 lastPointerX = NaN;
                 lastPointerY = NaN;
                 document.documentElement?.removeAttribute?.("tt-nav-open");
-                if (!panel.hasAttribute("open")) return;
+                panel.removeAttribute("data-drawer");
+                panel.removeAttribute("data-floating-drawer");
+                if (!panel.hasAttribute("open")) {
+                    return;
+                }
                 for (const ghost of panel.querySelectorAll(".tt-nav-control-ghost")) {
                     ghost.remove();
                 }
@@ -2279,6 +2383,7 @@
                 panel.inert = true;
                 window.removeEventListener("mousemove", onContentPointer, SYSTEM_CAPTURE);
                 window.removeEventListener("mouseover", onContentPointer, SYSTEM_CAPTURE);
+                window.removeEventListener("mousedown", onContentMouseDown, SYSTEM_CAPTURE);
                 window.removeEventListener("mousedown", onChromePointer, true);
                 window.removeEventListener("mouseup", onChromePointer, true);
                 window.removeEventListener("click", onChromePointer, true);
@@ -2414,6 +2519,12 @@
                     if (!element) continue;
                     const rect = element.getBoundingClientRect();
                     if (!rect.width || !rect.height || window.getComputedStyle(element).visibility !== "visible") continue;
+                    if (
+                        bounds.floatingDrawer &&
+                        (rect.left > bounds.left + 2 || rect.right < bounds.right - 2)
+                    ) {
+                        continue;
+                    }
                     const posX = rect.left - bounds.left + MATERIAL_OVERSCAN_PX;
                     const posY = rect.top - bounds.top + MATERIAL_OVERSCAN_PX;
                     const position = posX + "px " + posY + "px";
@@ -2439,6 +2550,16 @@
                 if (preview.dataset.colorScheme !== scheme) {
                     preview.dataset.colorScheme = scheme;
                 }
+                if (bounds.drawerExpanded) {
+                    panel.dataset.drawer = "expanded";
+                } else {
+                    panel.removeAttribute("data-drawer");
+                }
+                if (bounds.floatingDrawer) {
+                    panel.dataset.floatingDrawer = "true";
+                } else {
+                    panel.removeAttribute("data-floating-drawer");
+                }
                 lastAppliedBounds = {
                     left: bounds.left,
                     top: bounds.top,
@@ -2455,7 +2576,11 @@
                     lastMaterialBg = nextBg;
                     material.style.background = nextBg;
                 }
-                applyUnderlyingTopClip(bounds, preReadClipHostRect);
+                if (bounds.floatingDrawer) {
+                    clearUnderlyingTopClip();
+                } else {
+                    applyUnderlyingTopClip(bounds, preReadClipHostRect);
+                }
                 if (!preview.hidden) placePreview(bounds);
             }
 
@@ -2483,6 +2608,7 @@
                 scheduleTabScrollbarIdleFade();
                 window.addEventListener("mousemove", onContentPointer, SYSTEM_CAPTURE);
                 window.addEventListener("mouseover", onContentPointer, SYSTEM_CAPTURE);
+                window.addEventListener("mousedown", onContentMouseDown, SYSTEM_CAPTURE);
                 window.addEventListener("mousedown", onChromePointer, true);
                 window.addEventListener("mouseup", onChromePointer, true);
                 window.addEventListener("click", onChromePointer, true);
@@ -3363,14 +3489,30 @@
             } catch (_) {}
 
             const sideMutationObs = typeof window.MutationObserver === "function"
-                ? new window.MutationObserver(() => syncSideState({ reposition: true }))
+                ? new window.MutationObserver((mutations) => {
+                      const changedLayout = mutations.some(
+                          (m) =>
+                              m.attributeName === "zen-sidebar-expanded" ||
+                              m.attributeName === "zen-compact-mode"
+                      );
+                      syncSideState({ reposition: true });
+                      if (changedLayout && panel.hasAttribute("open")) {
+                          window.requestAnimationFrame(() => {
+                              if (!panel.hasAttribute("open")) return;
+                              invalidateBoundsCache();
+                              const bounds = measureBounds({ manual: manualDrawer });
+                              if (bounds) placePanel(bounds);
+                              else if (!isLocked()) close();
+                          });
+                      }
+                  })
                 : null;
             if (sideMutationObs) {
                 try {
                     if (document.documentElement) {
                         sideMutationObs.observe(document.documentElement, {
                             attributes: true,
-                            attributeFilter: ["zen-right-side"],
+                            attributeFilter: ["zen-right-side", "zen-sidebar-expanded", "zen-compact-mode"],
                         });
                     }
                     if (toolbox && toolbox !== document.documentElement) {
@@ -3522,10 +3664,14 @@
                     writeSortPref(VIEW_SORT_PREF, mode);
                     viewMode = mode;
                     shortcutSummoned = false;
+                    manualDrawer = true;
                     if (lock) panel.setAttribute("locked", "");
                     if (!panel.hasAttribute("open")) {
-                        const bounds = measureBounds();
-                        if (!bounds) return false;
+                        const bounds = measureBounds({ manual: true });
+                        if (!bounds) {
+                            manualDrawer = false;
+                            return false;
+                        }
                         open(bounds);
                     } else {
                         syncLockButton();
@@ -3542,8 +3688,12 @@
                         close();
                         return false;
                     }
-                    const bounds = measureBounds();
-                    if (!bounds) return false;
+                    manualDrawer = true;
+                    const bounds = measureBounds({ manual: true });
+                    if (!bounds) {
+                        manualDrawer = false;
+                        return false;
+                    }
                     pointerAtEdge = false;
                     shortcutSummoned = true;
                     open(bounds);
