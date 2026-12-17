@@ -8,7 +8,7 @@
   <p><strong>Turn Zen Browser's vertical sidebar into a clean, collapsible tab tree with auto-nesting, an outer-edge navigator, AI organization, and native 42-language localization</strong></p>
 
   <p>
-    <a href="https://github.com/realSilasYang/AI-Tabs-Tree/commits/main"><img src="https://img.shields.io/badge/version-1.2.2-faad14?style=flat-square" alt="Latest version"></a>
+    <a href="https://github.com/realSilasYang/AI-Tabs-Tree/commits/main"><img src="https://img.shields.io/badge/version-1.2.3-faad14?style=flat-square" alt="Latest version"></a>
     <a href="../LICENSE"><img src="https://img.shields.io/github/license/realSilasYang/AI-Tabs-Tree?style=flat-square" alt="License"></a>
     <a href="https://zen-browser.app/"><img src="https://img.shields.io/badge/Zen%20Browser-Vertical%20Tabs-1f1d23?style=flat-square" alt="Zen Browser platform"></a>
     <a href="https://github.com/CosmoCreeper/Sine"><img src="https://img.shields.io/badge/Sine%20Mod-Hot--Unload%20Ready-3b82f6?style=flat-square" alt="Sine Mod support"></a>
@@ -124,7 +124,7 @@ Click the **View / Sort** button in the navigator top bar (or open **Tab Tree �
 
 - **Virtual Branches**: Opening a 2nd regular tab from the same Essentials or pinned tab in the same workspace automatically creates an always-loaded, undiscardable virtual branch tab. Selecting a virtual branch displays an interactive **Zen-style tree overview card** for one-click tab switching; custom titles/icons and manual creation via the context menu are supported, and empty virtual branches close automatically by default.
 - **Zen Split View sync**: Treats Zen Split View groups as unified tree nodes; closing one pane smoothly hands parent and child relationships over to the remaining pane without breaking the branch.
-- **Multi-select batch actions**: Multi-select tabs (`Ctrl` / `Shift` + click) and open **Tab Tree** in the tab context menu to batch-nest, promote, detach, move into a new virtual branch, AI-organize, collapse/expand, or close subtrees at once.
+- **Batch actions, per-tree colors, and hierarchical bookmarking**: Multi-select tabs (`Ctrl` / `Shift` + click) and open **Tab Tree** in the tab context menu to batch-nest, promote, detach, wrap in a virtual branch, AI-organize, collapse/expand, or close subtrees; pick individual colors per tree or bookmark entire trees while preserving nested branches as bookmark subfolders.
 
 ## 6. AI Organization and Dynamic Renaming
 
@@ -164,9 +164,11 @@ All options in **Settings → Sine Mods → AI Tabs Tree** (or via the **Tab Tre
 | `sine.tabs-tree.treeStandaloneOrder` | `"mixed"` | Placement between tab trees and standalone tabs during AI Organize and Sort Tabs (`"mixed"` / `"trees-first"` / `"standalone-first"`) |
 | `sine.tabs-tree.viewCountWindow` · `autoSortByViewCount` | `"7d"` / `false` | Visit-count window (`"1h"` · `"1d"` · `"3d"` · `"7d"`) and optional live promotion by visit count |
 | `sine.tabs-tree.toolbarShowTabBack` · `toolbarShowTabForward` | `true` | Show or hide the Previous / Next Visited Tab buttons in the browser toolbar |
+| `sine.tabs-tree.toolbarShowNavigatorToggle` | `false` | Optionally show a customizable Navigation Panel toggle button in the toolbar (ideal in Compact Mode) |
 | `sine.tabs-tree.navigatorEnabled` | `true` | Enable the outer-edge hover Tab Tree Navigator panel |
 | `sine.tabs-tree.navigatorShow*` | `true` | Individually toggle More, History Back/Forward, AI Organize, View/Sort, Collapse All, Expand All, Disband All, and Lock in the navigator top bar |
-| `sine.tabs-tree.treeColor` | `"auto"` | Per-tree automatic colors (`"auto"`) or a uniform theme color |
+| `sine.tabs-tree.menuShowTreeColor` · `menuShowBookmarkTree` | `true` | Show **Tree Color** and **Bookmark Tree** (preserving nested branches as subfolders) in the **Colors & Bookmarks** context menu group |
+| `sine.tabs-tree.treeColor` | `"auto"` | Per-tree automatic colors (`"auto"`) or a uniform theme color; per-tree custom colors override this setting |
 | `sine.tabs-tree.tintGuideLines` · `tintCollapsedCount` | `true` / `false` | Tint sidebar guide lines or count badges with each tree's color |
 | `sine.tabs-tree.showParentMarker` · `parentMarkerScope` | `true` / `"top"` | Show branch underline indicator bars on root tabs only (`"top"`) or all branches (`"all"`) |
 | `sine.tabs-tree.showCollapsedCount` · `includeParentInCount` | `true` / `true` | Show collapsed count badges and choose whether the parent tab itself is included |

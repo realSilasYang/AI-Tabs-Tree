@@ -8,7 +8,7 @@
   <p><strong>将 Zen Browser 原生垂直标签栏升级为脉络分明的树状标签页，支持自动上下级归树、侧缘导航面板、AI 智能整理与 42 语言母语级本地化</strong></p>
 
   <p>
-    <a href="https://github.com/realSilasYang/AI-Tabs-Tree/commits/main"><img src="https://img.shields.io/badge/version-1.2.2-faad14?style=flat-square" alt="当前版本"></a>
+    <a href="https://github.com/realSilasYang/AI-Tabs-Tree/commits/main"><img src="https://img.shields.io/badge/version-1.2.3-faad14?style=flat-square" alt="当前版本"></a>
     <a href="./LICENSE"><img src="https://img.shields.io/github/license/realSilasYang/AI-Tabs-Tree?style=flat-square" alt="开源许可证"></a>
     <a href="https://zen-browser.app/"><img src="https://img.shields.io/badge/Zen%20Browser-%E5%9E%82%E7%9B%B4%E6%A0%87%E7%AD%BE%E6%A0%8F-1f1d23?style=flat-square" alt="Zen Browser 平台"></a>
     <a href="https://github.com/CosmoCreeper/Sine"><img src="https://img.shields.io/badge/Sine%20Mod-%E6%94%AF%E6%8C%81%E7%83%AD%E5%8D%B8%E8%BD%BD-3b82f6?style=flat-square" alt="Sine 模组支持"></a>
@@ -124,7 +124,7 @@ https://github.com/user-attachments/assets/d6d5f438-093d-43e3-aa23-515e62c947be
 
 - **虚拟分支（Virtual Branches）**：在同一工作区内，从同一个常驻（Essentials）或固定（Pinned）标签连续打开第 2 个普通标签时，会自动为其创建常驻内存、不会被浏览器休眠丢弃的虚拟分支。点击虚拟分支可在网页区打开与侧栏风格一致的**树状总览卡片**，点击任意一行立刻切换标签页；支持自定义名称与图标，也可通过右键菜单手动将任意标签移入新建虚拟分支。当组内最后一个子标签关闭或移出时，默认自动关闭空虚拟分支。
 - **Zen 分屏视图（Split View）无缝协同**：将 Zen 原生分屏组视为单一树节点统一缩进与绘制引导线；当分屏中任一窗格关闭时，原有上下级关系会自动平滑移交给剩余窗格，绝不断链。
-- **多选批量管理**：按住 `Ctrl` 或 `Shift` 多选标签页后打开右键 **标签树** 菜单，可对所选标签一键执行批量归入、提升一级、脱离标签树、移入新虚拟分支、AI 智能整理、折叠/展开或整组关闭。
+- **多选批量管理、单树独立配色与分层收藏**：按住 `Ctrl` 或 `Shift` 多选标签页后打开右键 **标签树** 菜单，可批量归入、提升、脱离、移入新虚拟分支、AI 智能整理、折叠/展开或整组关闭；支持为单棵标签树单独指定配色，并可将整棵标签树及多级嵌套子分支保留原有文件夹层级一键加入书签。
 
 ## 6. AI 智能整理与动态重命名
 
@@ -164,9 +164,11 @@ https://github.com/user-attachments/assets/d6d5f438-093d-43e3-aa23-515e62c947be
 | `sine.tabs-tree.treeStandaloneOrder` | `"mixed"` | AI 智能整理与排列标签页时标签树与独立标签页的上下位置（`"mixed"` 混合排列 / `"trees-first"` 标签树在上方 / `"standalone-first"` 独立标签页在上方） |
 | `sine.tabs-tree.viewCountWindow` · `autoSortByViewCount` | `"7d"` / `false` | 访问次数统计时间窗口（`"1h"` · `"1d"` · `"3d"` · `"7d"`）及是否按访问次数自动上浮标签页 |
 | `sine.tabs-tree.toolbarShowTabBack` · `toolbarShowTabForward` | `true` | 在浏览器顶栏分别显示或隐藏「上一个 / 下一个访问过的标签页」按钮 |
+| `sine.tabs-tree.toolbarShowNavigatorToggle` | `false` | 可选在浏览器工具栏显示「标签树导航面板」切换按钮（适配深浅主题与紧凑隐藏侧栏模式） |
 | `sine.tabs-tree.navigatorEnabled` | `true` | 悬停标签栏外侧边缘呼出当前工作区的标签树导航面板 |
 | `sine.tabs-tree.navigatorShow*` | `true` | 独立控制导航面板顶栏的更多、上/下历史标签、AI 整理、查看/排列、全部折叠、全部展开、解散全部与锁定按钮（隐藏项可收纳进「更多」菜单） |
-| `sine.tabs-tree.treeColor` | `"auto"` | 为每棵树自动分配独立配色（`"auto"`），或指定统一主题色（黄/蓝/绿/紫/红/青/粉/橙/靛蓝/青柠/灰） |
+| `sine.tabs-tree.menuShowTreeColor` · `menuShowBookmarkTree` | `true` | 在标签页右键「标签树」菜单（配色与收藏分组）中显示「标签树颜色」及「收藏标签树」 |
+| `sine.tabs-tree.treeColor` | `"auto"` | 为每棵树自动分配独立配色（`"auto"`），或指定全局主题色；单树右键可覆盖设置专属颜色 |
 | `sine.tabs-tree.tintGuideLines` · `tintCollapsedCount` | `true` / `false` | 侧栏树引导线或数量角标底色是否跟随对应标签树配色 |
 | `sine.tabs-tree.showParentMarker` · `parentMarkerScope` | `true` / `"top"` | 在拥有下级的分支图标下方显示短横线指示条，范围可选仅根标签（`"top"`）或所有分支（`"all"`） |
 | `sine.tabs-tree.showCollapsedCount` · `includeParentInCount` | `true` / `true` | 折叠时显示胶囊数量角标，以及角标数字是否同时计入分支自身 |

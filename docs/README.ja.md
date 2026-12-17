@@ -8,7 +8,7 @@
   <p><strong>Zen Browser の垂直タブバーを整理しやすい折りたたみ式ツリーへ進化。自動ネスト、端ホバーのナビゲーションパネル、AI 自動整理、42 言語ネイティブ対応</strong></p>
 
   <p>
-    <a href="https://github.com/realSilasYang/AI-Tabs-Tree/commits/main"><img src="https://img.shields.io/badge/version-1.2.2-faad14?style=flat-square" alt="最新バージョン"></a>
+    <a href="https://github.com/realSilasYang/AI-Tabs-Tree/commits/main"><img src="https://img.shields.io/badge/version-1.2.3-faad14?style=flat-square" alt="最新バージョン"></a>
     <a href="../LICENSE"><img src="https://img.shields.io/github/license/realSilasYang/AI-Tabs-Tree?style=flat-square" alt="ライセンス"></a>
     <a href="https://zen-browser.app/"><img src="https://img.shields.io/badge/Zen%20Browser-Vertical%20Tabs-1f1d23?style=flat-square" alt="Zen Browser"></a>
     <a href="https://github.com/CosmoCreeper/Sine"><img src="https://img.shields.io/badge/Sine%20Mod-Hot--Unload%20Ready-3b82f6?style=flat-square" alt="Sine Mod"></a>

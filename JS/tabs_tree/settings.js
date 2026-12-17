@@ -151,6 +151,10 @@
             ],
         },
         {
+            id: "color-bookmark",
+            prefs: ["menuShowTreeColor", "menuShowBookmarkTree"],
+        },
+        {
             id: "sort-clear",
             prefs: ["menuShowSortView", "menuShowSortWorkspace", "menuShowClearSelected", "menuShowClearWorkspace"],
         },
@@ -189,6 +193,7 @@
         tintCollapsedCount: true,
         toolbarShowTabBack: true,
         toolbarShowTabForward: true,
+        toolbarShowNavigatorToggle: false,
         autoSortByViewCount: false,
         navigatorEnabled: true,
         navigatorShowMore: true,
@@ -210,6 +215,8 @@
         navigatorMoreShowLock: true,
         menuShowMoveTo: true,
         menuShowToggle: false,
+        menuShowTreeColor: true,
+        menuShowBookmarkTree: true,
         menuShowCloseTree: false,
         menuShowCloseChildren: true,
         menuShowNewVirtualFolder: true,
@@ -230,6 +237,8 @@
         menuShowMore: true,
         menuMoreShowMoveTo: true,
         menuMoreShowToggle: false,
+        menuMoreShowTreeColor: true,
+        menuMoreShowBookmarkTree: true,
         menuMoreShowCloseTree: false,
         menuMoreShowCloseChildren: true,
         menuMoreShowNewVirtualFolder: true,
@@ -3430,6 +3439,7 @@
                 const countEnabledBtns = () => NAVIGATOR_BUTTON_PREFS.filter((k) => readBoolPref(k)).length;
                 const isNavAtDefault = () =>
                     readBoolPref("navigatorEnabled") === (BOOLEAN_DEFAULTS.navigatorEnabled !== false) &&
+                    readBoolPref("toolbarShowNavigatorToggle") === (BOOLEAN_DEFAULTS.toolbarShowNavigatorToggle === true) &&
                     NAVIGATOR_BUTTON_PREFS.every((k) => readBoolPref(k) === (BOOLEAN_DEFAULTS[k] !== false));
 
                 const badgeNode = el("span", {
@@ -3462,6 +3472,7 @@
                     disabled: isNavAtDefault(),
                     onClick: () => {
                         writeBoolPref("navigatorEnabled", BOOLEAN_DEFAULTS.navigatorEnabled !== false);
+                        writeBoolPref("toolbarShowNavigatorToggle", BOOLEAN_DEFAULTS.toolbarShowNavigatorToggle === true);
                         for (const k of NAVIGATOR_BUTTON_PREFS) writeBoolPref(k, BOOLEAN_DEFAULTS[k] !== false);
                         renderPanelsPane(pane);
                         showToast(ui.restoredToast, "success", 2400);
@@ -3531,6 +3542,18 @@
                     syncNavMeta();
                 };
 
+                const toolbarToggleRow = createSwitchRow({
+                    prefProp: "toolbarShowNavigatorToggle",
+                    title: s.navigatorToolbar?.toggleTitle || "Show Navigator toggle button on toolbar",
+                    desc: s.settingDescriptions?.toolbarShowNavigatorToggle || "",
+                    onAfterChange: syncNavMeta,
+                });
+                const origToolbarToggleSync = toolbarToggleRow._ttSyncFromPref;
+                toolbarToggleRow._ttSyncFromPref = () => {
+                    origToolbarToggleSync?.();
+                    syncNavMeta();
+                };
+
                 const navHeaderIcon = icon("panel-left", 18);
                 if (rightSide && navHeaderIcon?.style) {
                     navHeaderIcon.style.transform = "scaleX(-1)";
@@ -3552,6 +3575,7 @@
                         ]),
                     ]),
                     masterRow,
+                    toolbarToggleRow,
                     disabledBanner,
                     buttonsContainer,
                 ]));
@@ -3590,6 +3614,7 @@
                 close: ui.grpCtxClose,
                 structure: ui.grpCtxStructure,
                 "batch-ai": ui.grpCtxBatchAi,
+                "color-bookmark": s.contextMenuSettings?.groups?.["color-bookmark"] || "Colors & Bookmarks",
                 "sort-clear": ui.grpCtxSortClear,
                 more: ui.grpCtxMore,
             };

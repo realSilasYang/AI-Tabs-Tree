@@ -216,19 +216,35 @@
                 const members = tree.membersOf(node);
                 const root = ancestors[0] ?? node;
                 const rootLead = root ? tree.leadOf(root) : null;
-                const rawCustomRootColor = rootLead?.getAttribute?.(ATTR.virtualGroupColor) || "";
-                const customRootColor = rawCustomRootColor
-                    ? resolveGroupColorHex(rawCustomRootColor)
+                const rawUserTreeColor =
+                    rootLead?.getAttribute?.(ATTR.customTreeColor) ||
+                    root?.getAttribute?.(ATTR.customTreeColor) ||
+                    "";
+                const userTreeColor = rawUserTreeColor ? resolveGroupColorHex(rawUserTreeColor) : "";
+                const rawVirtualGroupColor = rootLead?.getAttribute?.(ATTR.virtualGroupColor) || "";
+                const virtualGroupColor = rawVirtualGroupColor
+                    ? resolveGroupColorHex(rawVirtualGroupColor)
                     : "";
                 const color =
-                    descendantCounts.has(root) || Boolean(customRootColor) || node.hasAttribute(ATTR.virtualGroup)
-                        ? customRootColor || TREE_COLORS[this.#treeColors.get(root)] || ""
+                    descendantCounts.has(root) ||
+                    Boolean(userTreeColor || virtualGroupColor) ||
+                    node.hasAttribute(ATTR.virtualGroup)
+                        ? userTreeColor || virtualGroupColor || TREE_COLORS[this.#treeColors.get(root)] || ""
                         : "";
-                if (lead && lead.style.getPropertyValue("--tt-tree-color") !== color) {
-                    if (color) {
-                        lead.style.setProperty("--tt-tree-color", color);
-                    } else {
-                        lead.style.removeProperty("--tt-tree-color");
+                if (lead) {
+                    if (lead.style.getPropertyValue("--tt-custom-tree-color") !== userTreeColor) {
+                        if (userTreeColor) {
+                            lead.style.setProperty("--tt-custom-tree-color", userTreeColor);
+                        } else {
+                            lead.style.removeProperty("--tt-custom-tree-color");
+                        }
+                    }
+                    if (lead.style.getPropertyValue("--tt-tree-color") !== color) {
+                        if (color) {
+                            lead.style.setProperty("--tt-tree-color", color);
+                        } else {
+                            lead.style.removeProperty("--tt-tree-color");
+                        }
                     }
                 }
                 this.#renderedElements.add(node);
@@ -577,6 +593,7 @@
         }
 
         #removeDecorations(tab) {
+            tab.style.removeProperty("--tt-custom-tree-color");
             tab.style.removeProperty("--tt-tree-color");
             tab.removeAttribute(ATTR.twisty);
             tab.removeAttribute(ATTR.childStatus);

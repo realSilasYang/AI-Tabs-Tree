@@ -8727,6 +8727,574 @@
             ),
         };
 
+        const tcPack = (menu, autoReset, groupTitle) => ({ menu, autoReset, groupTitle });
+        const TREE_COLOR_PACKS = {
+            "en-US": tcPack("Tree Color", "Auto (Default)", "Colors & Bookmarks"),
+            "en-GB": tcPack("Tree Colour", "Auto (Default)", "Colours & Bookmarks"),
+            "zh-CN": tcPack("标签树颜色", "自动（默认配色）", "配色与收藏"),
+            "zh-TW": tcPack("分頁樹顏色", "自動（預設配色）", "配色與書籤"),
+            ja: tcPack("ツリーの色", "自動（デフォルト）", "配色・ブックマーク"),
+            ko: tcPack("트리 색상", "자동(기본값)", "색상 및 북마크"),
+            de: tcPack("Baumfarbe", "Automatisch (Standard)", "Farben & Lesezeichen"),
+            fr: tcPack("Couleur de l’arbre", "Automatique (par défaut)", "Couleurs et marque-pages"),
+            "es-ES": tcPack("Color del árbol", "Automático (predeterminado)", "Colores y marcadores"),
+            "pt-BR": tcPack("Cor da árvore", "Automático (padrão)", "Cores e favoritos"),
+            "pt-PT": tcPack("Cor da árvore", "Automático (predefinição)", "Cores e marcadores"),
+            it: tcPack("Colore dell’albero", "Automatico (predefinito)", "Colori e segnalibri"),
+            ru: tcPack("Цвет дерева", "Авто (по умолчанию)", "Цвет и закладки"),
+            uk: tcPack("Колір дерева", "Автоматично (типово)", "Колір і закладки"),
+            pl: tcPack("Kolor drzewa", "Automatyczny (domyślny)", "Kolory i zakładki"),
+            nl: tcPack("Kleur van boom", "Automatisch (standaard)", "Kleuren en bladwijzers"),
+            tr: tcPack("Ağaç Rengi", "Otomatik (Varsayılan)", "Renk ve Yer İmleri"),
+            vi: tcPack("Màu cây thẻ", "Tự động (Mặc định)", "Màu sắc & Dấu trang"),
+            id: tcPack("Warna Pohon Tab", "Otomatis (Default)", "Warna & Markah"),
+            th: tcPack("สีของโครงสร้างแท็บ", "อัตโนมัติ (ค่าเริ่มต้น)", "สีและที่คั่นหน้า"),
+            ar: tcPack("لون الشجرة", "تلقائي (افتراضي)", "الألوان والإشارات المرجعية"),
+            fa: tcPack("رنگ درخت", "خودکار (پیش‌فرض)", "رنگ و نشانک‌ها"),
+            he: tcPack("צבע העץ", "אוטומטי (ברירת מחדל)", "צבעים וסימניות"),
+            cs: tcPack("Barva stromu", "Automaticky (výchozí)", "Barvy a záložky"),
+            sk: tcPack("Farba stromu", "Automaticky (predvolené)", "Farby a záložky"),
+            hu: tcPack("Fa színe", "Automatikus (alapértelmezett)", "Színek és könyvjelzők"),
+            ro: tcPack("Culoarea arborelui", "Automat (implicit)", "Culori și marcaje"),
+            bg: tcPack("Цвят на дървото", "Автоматично (по подразб.)", "Цветове и отметки"),
+            da: tcPack("Træfarve", "Automatisk (standard)", "Farver og bogmærker"),
+            "sv-SE": tcPack("Trädfärg", "Automatiskt (standard)", "Färger och bokmärken"),
+            nb: tcPack("Trefarge", "Automatisk (standard)", "Farger og bokmerker"),
+            "nn-NO": tcPack("Trefarge", "Automatisk (standard)", "Fargar og bokmerke"),
+            fi: tcPack("Puun väri", "Automaattinen (oletus)", "Värit ja kirjanmerkit"),
+            et: tcPack("Puu värv", "Automaatne (vaikeväärtus)", "Värvid ja järjehoidjad"),
+            lt: tcPack("Medžio spalva", "Automatinė (numatytoji)", "Spalvos ir adresynas"),
+            el: tcPack("Χρώμα δέντρου", "Αυτόματο (προεπιλογή)", "Χρώματα και σελιδοδείκτες"),
+            ca: tcPack("Color de l’arbre", "Automàtic (per defecte)", "Colors i marcadors"),
+            eu: tcPack("Zuhaitzaren kolorea", "Automatikoa (lehenetsia)", "Koloreak eta laster-markak"),
+            bs: tcPack("Boja stabla", "Automatski (podrazumijevano)", "Boje i zabilješke"),
+            cy: tcPack("Lliw’r goeden", "Awtomatig (rhagosodedig)", "Lliwiau a nodau tudalen"),
+            "ga-IE": tcPack("Dath an chrainn", "Uathoibríoch (réamhshocrú)", "Dathanna agus leabharmharcanna"),
+            is: tcPack("Litur trés", "Sjálfvirkt (sjálfgefið)", "Litir og bókamerki"),
+        };
+
+        const bmPack = (menu, multiDefaultName, toastSuccess, toastEmpty, toastFailed) => ({
+            menu,
+            multiDefaultName,
+            toastSuccess,
+            toastEmpty,
+            toastFailed,
+        });
+        const BOOKMARK_TREE_PACKS = {
+            "en-US": bmPack(
+                "Bookmark Tree",
+                "Tab Trees",
+                "Bookmarked {count} tabs across {folders} folders",
+                "No bookmarkable web pages found in this tree",
+                "Failed to bookmark tab tree"
+            ),
+            "en-GB": bmPack(
+                "Bookmark Tree",
+                "Tab Trees",
+                "Bookmarked {count} tabs across {folders} folders",
+                "No bookmarkable web pages found in this tree",
+                "Failed to bookmark tab tree"
+            ),
+            "zh-CN": bmPack(
+                "收藏标签树",
+                "标签树书签",
+                "已收藏 {count} 个标签页（包含 {folders} 个文件夹层级）",
+                "当前标签树中没有可收藏的网页",
+                "收藏标签树失败，请稍后重试"
+            ),
+            "zh-TW": bmPack(
+                "將分頁樹加入書籤",
+                "分頁樹書籤",
+                "已儲存 {count} 個分頁至 {folders} 個書籤資料夾",
+                "此分頁樹中沒有可加入書籤的網頁",
+                "儲存分頁樹書籤失敗"
+            ),
+            ja: bmPack(
+                "ツリーをブックマーク",
+                "タブツリー",
+                "{folders} 個のフォルダー構成で {count} 個のタブをブックマークしました",
+                "ブックマークできるページがこのツリーに見つかりません",
+                "タブツリーのブックマークに失敗しました"
+            ),
+            ko: bmPack(
+                "트리 북마크에 추가",
+                "탭 트리",
+                "{folders}개 폴더 구조로 {count}개의 탭을 북마크했습니다",
+                "이 트리에 북마크할 수 있는 웹 페이지가 없습니다",
+                "탭 트리를 북마크하지 못했습니다"
+            ),
+            de: bmPack(
+                "Baum als Lesezeichen speichern",
+                "Tab-Bäume",
+                "{count} Tabs in {folders} Ordnern als Lesezeichen gespeichert",
+                "Dieser Baum enthält keine speicherbaren Webseiten",
+                "Tab-Baum konnte nicht als Lesezeichen gespeichert werden"
+            ),
+            fr: bmPack(
+                "Enregistrer l’arbre en marque-pages",
+                "Arbres d’onglets",
+                "{count} onglets enregistrés dans {folders} dossiers",
+                "Aucune page Web enregistrable dans cet arbre",
+                "Échec de l’enregistrement de l’arbre en marque-pages"
+            ),
+            "es-ES": bmPack(
+                "Guardar árbol en marcadores",
+                "Árboles de pestañas",
+                "Se guardaron {count} pestañas en {folders} carpetas",
+                "No hay páginas web guardables en este árbol",
+                "No se pudo guardar el árbol en marcadores"
+            ),
+            "pt-BR": bmPack(
+                "Salvar árvore nos favoritos",
+                "Árvores de abas",
+                "{count} abas salvas em {folders} pastas de favoritos",
+                "Nenhuma página da Web válida encontrada nesta árvore",
+                "Falha ao salvar a árvore nos favoritos"
+            ),
+            "pt-PT": bmPack(
+                "Guardar árvore nos marcadores",
+                "Árvores de separadores",
+                "{count} separadores guardados em {folders} pastas",
+                "Nenhuma página Web elegível encontrada nesta árvore",
+                "Falha ao guardar a árvore nos marcadores"
+            ),
+            it: bmPack(
+                "Salva albero nei segnalibri",
+                "Alberi di schede",
+                "Salvate {count} schede in {folders} cartelle",
+                "Nessuna pagina web salvabile trovata in questo albero",
+                "Impossibile salvare l’albero nei segnalibri"
+            ),
+            ru: bmPack(
+                "Добавить дерево в закладки",
+                "Деревья вкладок",
+                "Сохранено {count} вкладок в {folders} папках",
+                "В этом дереве нет страниц для добавления в закладки",
+                "Не удалось добавить дерево в закладки"
+            ),
+            uk: bmPack(
+                "Додати дерево до закладок",
+                "Дерева вкладок",
+                "Збережено {count} вкладок у {folders} теках",
+                "У цьому дереві немає вебсторінок для додавання до закладок",
+                "Не вдалося додати дерево до закладок"
+            ),
+            pl: bmPack(
+                "Dodaj drzewo do zakładek",
+                "Drzewa kart",
+                "Zapisano {count} kart w {folders} folderach zakładek",
+                "To drzewo nie zawiera stron możliwych do zapisania",
+                "Nie udało się zapisać drzewa w zakładkach"
+            ),
+            nl: bmPack(
+                "Boom toevoegen aan bladwijzers",
+                "Tabbladbomen",
+                "{count} tabbladen opgeslagen in {folders} mappen",
+                "Geen webpagina’s om op te slaan in deze boom",
+                "Kan de tabbladboom niet aan bladwijzers toevoegen"
+            ),
+            tr: bmPack(
+                "Ağacı yer imlerine ekle",
+                "Sekme Ağaçları",
+                "{folders} klasör yapısıyla {count} sekme yer imlerine eklendi",
+                "Bu ağaçta yer imine eklenebilecek sayfa bulunamadı",
+                "Sekme ağacı yer imlerine eklenemedi"
+            ),
+            vi: bmPack(
+                "Lưu cây thẻ vào dấu trang",
+                "Cây thẻ",
+                "Đã lưu {count} thẻ vào {folders} thư mục dấu trang",
+                "Không có trang web hợp lệ nào để lưu trong cây thẻ này",
+                "Không thể lưu cây thẻ vào dấu trang"
+            ),
+            id: bmPack(
+                "Simpan pohon ke markah",
+                "Pohon Tab",
+                "{count} tab disimpan ke dalam {folders} folder markah",
+                "Tidak ada halaman web yang dapat dimarkahi di pohon ini",
+                "Gagal menyimpan pohon tab ke markah"
+            ),
+            th: bmPack(
+                "บันทึกโครงสร้างแท็บเป็นที่คั่นหน้า",
+                "โครงสร้างแท็บ",
+                "บันทึก {count} แท็บลงใน {folders} โฟลเดอร์ที่คั่นหน้าแล้ว",
+                "ไม่พบหน้าเว็บที่บันทึกเป็นที่คั่นหน้าได้ในโครงสร้างนี้",
+                "บันทึกโครงสร้างแท็บเป็นที่คั่นหน้าไม่สำเร็จ"
+            ),
+            ar: bmPack(
+                "حفظ الشجرة في الإشارات المرجعية",
+                "أشجار التبويبات",
+                "تم حفظ {count} تبويبات ضمن {folders} مجلدات",
+                "لا توجد صفحات ويب قابلة للحفظ في هذه الشجرة",
+                "تعذّر حفظ شجرة التبويبات في الإشارات"
+            ),
+            fa: bmPack(
+                "افزودن درخت به نشانک‌ها",
+                "درخت‌های برگه",
+                "{count} برگه در ساختار {folders} پوشه ذخیره شد",
+                "صفحه وب قابل‌نشانک‌گذاری در این درخت یافت نشد",
+                "ذخیره درخت برگه‌ها در نشانک‌ها ناموفق بود"
+            ),
+            he: bmPack(
+                "הוסף עץ לסימניות",
+                "עצי לשוניות",
+                "נשמרו {count} לשוניות בתוך {folders} תיקיות סימניות",
+                "לא נמצאו דפי אינטרנט לשמירה בעץ זה",
+                "שמירת עץ הלשוניות בסימניות נכשלה"
+            ),
+            cs: bmPack(
+                "Přidat strom do záložek",
+                "Stromy panelů",
+                "Uloženo {count} panelů do {folders} složek záložek",
+                "V tomto stromu nejsou žádné stránky k uložení",
+                "Strom panelů se nepodařilo uložit do záložek"
+            ),
+            sk: bmPack(
+                "Pridať strom do záložiek",
+                "Stromy kariet",
+                "Uložených {count} kariet v {folders} priečinkoch záložiek",
+                "V tomto strome sa nenašli žiadne stránky na uloženie",
+                "Nepodarilo sa uložiť strom kariet do záložiek"
+            ),
+            hu: bmPack(
+                "Fa könyvjelzőzése",
+                "Lapfák",
+                "{count} lap mentve {folders} könyvjelzőmappában",
+                "Nincs könyvjelzőzhető weboldal ebben a fában",
+                "Nem sikerült könyvjelzőzni a lapfát"
+            ),
+            ro: bmPack(
+                "Salvează arborele în marcaje",
+                "Arbori de file",
+                "{count} file salvate în {folders} dosare de marcaje",
+                "Nu există pagini web care să poată fi salvate în acest arbore",
+                "Nu s-a putut salva arborele în marcaje"
+            ),
+            bg: bmPack(
+                "Добавяне на дървото в отметки",
+                "Дървета на раздели",
+                "Запазени са {count} раздела в {folders} папки с отметки",
+                "В това дърво няма страници за добавяне в отметки",
+                "Неуспешно добавяне на дървото в отметки"
+            ),
+            da: bmPack(
+                "Tilføj træ til bogmærker",
+                "Fanetræer",
+                "{count} faner gemt i {folders} bogmærkemapper",
+                "Ingen websider at bogmærke i dette træ",
+                "Kunne ikke gemme fanetræet som bogmærke"
+            ),
+            "sv-SE": bmPack(
+                "Lägg till träd i bokmärken",
+                "Flikträd",
+                "{count} flikar sparade i {folders} bokmärkesmappar",
+                "Inga bokmärkningsbara webbsidor i detta träd",
+                "Kunde inte spara flikträdet som bokmärken"
+            ),
+            nb: bmPack(
+                "Legg til tre som bokmerker",
+                "Fanetrær",
+                "{count} faner lagret i {folders} bokmerkemapper",
+                "Fant ingen nettsider å bokmerke i dette treet",
+                "Kunne ikke lagre fanetreet som bokmerker"
+            ),
+            "nn-NO": bmPack(
+                "Legg til tre som bokmerke",
+                "Fanetre",
+                "{count} faner lagra i {folders} bokmerkemapper",
+                "Fann ingen nettsider å bokmerkje i dette treet",
+                "Kunne ikkje lagre fanetreet som bokmerke"
+            ),
+            fi: bmPack(
+                "Lisää puu kirjanmerkkeihin",
+                "Välilehtipuut",
+                "Tallennettu {count} välilehteä {folders} kansioon",
+                "Tässä puussa ei ole kirjanmerkittäviä sivuja",
+                "Välilehtipuun tallentaminen kirjanmerkkeihin epäonnistui"
+            ),
+            et: bmPack(
+                "Lisa puu järjehoidjatesse",
+                "Kaardipuud",
+                "{count} kaarti salvestatud {folders} kausta",
+                "Selles puus pole järjehoidjasse lisatavaid veebilehti",
+                "Kaardipuu salvestamine järjehoidjatesse ebaõnnestus"
+            ),
+            lt: bmPack(
+                "Įtraukti medį į adresyną",
+                "Kortelių medžiai",
+                "{count} kortelių išsaugota {folders} aplankuose",
+                "Šiame medyje nėra tinkamų išsaugoti tinklalapių",
+                "Nepavyko įtraukti kortelių medžio į adresyną"
+            ),
+            el: bmPack(
+                "Προσθήκη δέντρου στους σελιδοδείκτες",
+                "Δέντρα καρτελών",
+                "Αποθηκεύτηκαν {count} καρτέλες σε {folders} φακέλους",
+                "Δεν βρέθηκαν ιστοσελίδες για αποθήκευση σε αυτό το δέντρο",
+                "Αποτυχία αποθήκευσης δέντρου στους σελιδοδείκτες"
+            ),
+            ca: bmPack(
+                "Desa l’arbre als marcadors",
+                "Arbres de pestanyes",
+                "S’han desat {count} pestanyes en {folders} carpetes",
+                "No hi ha pàgines web desables en aquest arbre",
+                "No s’ha pogut desar l’arbre als marcadors"
+            ),
+            eu: bmPack(
+                "Gehitu zuhaitza laster-marketan",
+                "Fitxa-zuhaitzak",
+                "{count} fitxa gorde dira {folders} karpetatan",
+                "Ez dago laster-marketan gordetzeko webgunerik zuhaitz honetan",
+                "Huts egin du fitxa-zuhaitza laster-marketan gordetzean"
+            ),
+            bs: bmPack(
+                "Spremi stablo u zabilješke",
+                "Stabla kartica",
+                "{count} kartica spremljeno u {folders} fascikla",
+                "U ovom stablu nema web stranica za zabilješke",
+                "Spremanje stabla kartica u zabilješke nije uspjelo"
+            ),
+            cy: bmPack(
+                "Nodi coeden yn y nodau tudalen",
+                "Coed tabiau",
+                "Cadwyd {count} o dabiau mewn {folders} ffolder",
+                "Dim tudalennau gwe i’w nodi yn y goeden hon",
+                "Methwyd nodi coeden y tabiau"
+            ),
+            "ga-IE": bmPack(
+                "Cuir an crann sna leabharmharcanna",
+                "Crainn chluaisíní",
+                "Sábháladh {count} cluaisín i {folders} bhfillteán",
+                "Níl aon leathanach gréasáin le sábháil sa chrann seo",
+                "Theip ar shábháil chrainn na gcluaisíní"
+            ),
+            is: bmPack(
+                "Bókamerkja tré",
+                "Flipatré",
+                "Vistaði {count} flipa í {folders} möppum",
+                "Engar vefsíður til að bókamerkja í þessu tré",
+                "Mistókst að bókamerkja flipatréð"
+            ),
+        };
+
+        const navTbPack = (toggleTitle, toggleDesc, buttonLabel) => ({
+            toggleTitle,
+            toggleDesc,
+            buttonLabel,
+        });
+        const NAVIGATOR_TOOLBAR_PACKS = {
+            "en-US": navTbPack(
+                "Show Navigator toggle button on toolbar",
+                "Add a customizable toolbar button to open or collapse the Navigation Panel, ideal when the sidebar is hidden in Compact Mode.",
+                "Navigation Panel"
+            ),
+            "en-GB": navTbPack(
+                "Show Navigator toggle button on toolbar",
+                "Add a customisable toolbar button to open or collapse the Navigation Panel, ideal when the sidebar is hidden in Compact Mode.",
+                "Navigation Panel"
+            ),
+            "zh-CN": navTbPack(
+                "在工具栏显示导航面板切换按钮",
+                "在浏览器工具栏添加可自定义的导航面板开关按钮，开启后在紧凑隐藏侧栏模式下也可一键展开或收起。",
+                "标签树导航面板"
+            ),
+            "zh-TW": navTbPack(
+                "在工具列顯示導覽面板切換按鈕",
+                "在瀏覽器工具列加入可自訂的導覽面板開關按鈕，在精簡隱藏側欄模式下也能一鍵展開或收合。",
+                "分頁樹導覽面板"
+            ),
+            ja: navTbPack(
+                "ツールバーにナビゲーションパネル切替ボタンを表示",
+                "ナビゲーションパネルを開閉するカスタマイズ可能なボタンをツールバーに追加します（コンパクトモードでの利用に最適）。",
+                "ナビゲーションパネル"
+            ),
+            ko: navTbPack(
+                "도구 모음에 탐색 패널 전환 버튼 표시",
+                "탐색 패널을 열거나 닫는 사용자 지정 버튼을 도구 모음에 추가합니다(컴팩트 모드에서 사이드바가 숨겨져 있을 때 유용).",
+                "탐색 패널"
+            ),
+            de: navTbPack(
+                "Schaltfläche für Navigationspanel in Symbolleiste anzeigen",
+                "Fügt eine anpassbare Schaltfläche zum Öffnen und Schließen des Navigationspanels hinzu – ideal bei ausgeblendeter Seitenleiste im Kompaktmodus.",
+                "Navigationspanel"
+            ),
+            fr: navTbPack(
+                "Afficher le bouton du panneau de navigation",
+                "Ajoute un bouton personnalisable dans la barre d’outils pour ouvrir ou fermer le panneau de navigation, idéal en mode compact.",
+                "Panneau de navigation"
+            ),
+            "es-ES": navTbPack(
+                "Mostrar botón del panel de navegación en la barra",
+                "Añade un botón personalizable en la barra de herramientas para abrir o cerrar el panel de navegación, ideal en modo compacto.",
+                "Panel de navegación"
+            ),
+            "pt-BR": navTbPack(
+                "Mostrar botão do painel de navegação na barra",
+                "Adiciona um botão personalizável à barra de ferramentas para abrir ou recolher o painel de navegação, ideal no modo compacto.",
+                "Painel de navegação"
+            ),
+            "pt-PT": navTbPack(
+                "Mostrar botão do painel de navegação na barra",
+                "Adiciona um botão personalizável na barra de ferramentas para abrir ou recolher o painel de navegação, ideal no modo compacto.",
+                "Painel de navegação"
+            ),
+            it: navTbPack(
+                "Mostra il pulsante del pannello di navigazione sulla barra",
+                "Aggiunge un pulsante personalizzabile nella barra degli strumenti per aprire o chiudere il pannello di navigazione, ideale in modalità compatta.",
+                "Pannello di navigazione"
+            ),
+            ru: navTbPack(
+                "Кнопка панели навигации на панели инструментов",
+                "Добавляет настраиваемую кнопку для открытия и закрытия панели навигации — удобно при скрытой боковой панели в компактном режиме.",
+                "Панель навигации"
+            ),
+            uk: navTbPack(
+                "Кнопка панелі навігації на панелі інструментів",
+                "Додає налаштовувану кнопку для відкриття та згортання панелі навігації — особливо зручно в компактному режимі.",
+                "Панель навігації"
+            ),
+            pl: navTbPack(
+                "Pokaż przycisk panelu nawigacji na pasku narzędzi",
+                "Dodaje konfigurowalny przycisk na pasku narzędzi do otwierania i zamykania panelu nawigacji — idealny w trybie kompaktowym.",
+                "Panel nawigacji"
+            ),
+            nl: navTbPack(
+                "Knop voor navigatiepaneel tonen op werkbalk",
+                "Voegt een aanpasbare werkbalkknop toe om het navigatiepaneel te openen of te sluiten, ideaal bij verborgen zijbalk in compacte modus.",
+                "Navigatiepaneel"
+            ),
+            tr: navTbPack(
+                "Araç çubuğunda gezinme paneli düğmesini göster",
+                "Kenar çubuğunun gizlendiği kompakt modda gezinme panelini tek tıkla açıp kapatmak için özelleştirilebilir bir araç çubuğu düğmesi ekler.",
+                "Gezinme Paneli"
+            ),
+            vi: navTbPack(
+                "Hiện nút bật tắt bảng điều hướng trên thanh công cụ",
+                "Thêm nút tùy chỉnh trên thanh công cụ để mở hoặc thu gọn bảng điều hướng, rất tiện khi thanh bên bị ẩn ở chế độ thu gọn.",
+                "Bảng điều hướng"
+            ),
+            id: navTbPack(
+                "Tampilkan tombol alih panel navigasi di bilah alat",
+                "Menambahkan tombol bilah alat yang dapat disesuaikan untuk membuka atau menutup panel navigasi, praktis saat bilah sisi tersembunyi di mode ringkas.",
+                "Panel Navigasi"
+            ),
+            th: navTbPack(
+                "แสดงปุ่มเปิด/ปิดแผงนำทางบนแถบเครื่องมือ",
+                "เพิ่มปุ่มที่ปรับแต่งได้บนแถบเครื่องมือเพื่อเปิดหรือพับแผงนำทาง เหมาะมากเมื่อซ่อนแถบข้างในโหมดกะทัดรัด",
+                "แผงนำทาง"
+            ),
+            ar: navTbPack(
+                "إظهار زر تبديل لوحة التنقل على شريط الأدوات",
+                "يضيف زرًا قابلًا للتخصيص في شريط الأدوات لفتح لوحة التنقل أو طيّها، مثاليًا عند إخفاء الشريط الجانبي في الوضع المدمج.",
+                "لوحة التنقل"
+            ),
+            fa: navTbPack(
+                "نمایش دکمه تغییر وضعیت پنل ناوبری در نوار ابزار",
+                "دکمه‌ای قابل سفارشی‌سازی به نوار ابزار می‌افزاید تا پنل ناوبری را حتی هنگام مخفی بودن نوار کناری در حالت فشرده باز یا بسته کنید.",
+                "پنل ناوبری"
+            ),
+            he: navTbPack(
+                "הצגת לחצן פתיחה וסגירה לחלונית הניווט בסרגל הכלים",
+                "מוסיף לחצן הניתן להתאמה אישית בסרגל הכלים לפתיחה ולסגירה של חלונית הניווט, נוח במיוחד במצב קומפקטי.",
+                "חלונית הניווט"
+            ),
+            cs: navTbPack(
+                "Zobrazit tlačítko navigačního panelu na liště nástrojů",
+                "Přidá na lištu upravitelné tlačítko pro otevření či zavření navigačního panelu, ideální při skrytém postranním panelu.",
+                "Navigační panel"
+            ),
+            sk: navTbPack(
+                "Zobraziť tlačidlo navigačného panela na paneli nástrojov",
+                "Pridá na panel nástrojov prispôsobiteľné tlačidlo na otvorenie alebo zatvorenie navigačného panela, ideálne v kompaktnom režime.",
+                "Navigačný panel"
+            ),
+            hu: navTbPack(
+                "Navigációs panel gomb megjelenítése az eszköztáron",
+                "Testreszabható eszköztárgombot ad hozzá a navigációs panel megnyitásához és bezárásához, ideális rejtett oldalsávos kompakt módban.",
+                "Navigációs panel"
+            ),
+            ro: navTbPack(
+                "Afișează butonul panoului de navigare pe bara de unelte",
+                "Adaugă un buton personalizabil pe bara de unelte pentru deschiderea și închiderea panoului de navigare, ideal în modul compact.",
+                "Panou de navigare"
+            ),
+            bg: navTbPack(
+                "Показване на бутон за панела за навигация в лентата",
+                "Добавя персонализиран бутон в лентата с инструменти за отваряне и скриване на панела за навигация — удобно при сгъната странична лента.",
+                "Панел за навигация"
+            ),
+            da: navTbPack(
+                "Vis knap til navigationspanel på værktøjslinjen",
+                "Tilføjer en brugertilpasset knap på værktøjslinjen til at åbne eller lukke navigationspanelet — ideel når sidebjælken er skjult.",
+                "Navigationspanel"
+            ),
+            "sv-SE": navTbPack(
+                "Visa knapp för navigeringspanel i verktygsfältet",
+                "Lägger till en anpassningsbar knapp i verktygsfältet för att öppna och stänga navigeringspanelen, perfekt i kompakt läge.",
+                "Navigeringspanel"
+            ),
+            nb: navTbPack(
+                "Vis knapp for navigasjonspanelet på verktøylinjen",
+                "Legger til en tilpassbar knapp på verktøylinjen for å åpne eller lukke navigasjonspanelet — nyttig når sidestolpen er skjult.",
+                "Navigasjonspanel"
+            ),
+            "nn-NO": navTbPack(
+                "Vis knapp for navigasjonspanelet på verktøylinja",
+                "Legg til ein knapp på verktøylinja for å opne eller lukke navigasjonspanelet — praktisk når sidestolpen er gøymd i kompaktmodus.",
+                "Navigasjonspanel"
+            ),
+            fi: navTbPack(
+                "Näytä navigointipaneelin painike työkalupalkissa",
+                "Lisää työkalupalkkiin mukautettavan painikkeen navigointipaneelin avaamiseen ja sulkemiseen — kätevä tiiviissä tilassa.",
+                "Navigointipaneeli"
+            ),
+            et: navTbPack(
+                "Kuva tööriistaribal navigeerimispaneeli lüliti nupp",
+                "Lisab tööriistaribale kohandatava nupu navigeerimispaneeli avamiseks ja sulgemiseks — mugav peidetud külgribaga kompaktvaates.",
+                "Navigeerimispaneel"
+            ),
+            lt: navTbPack(
+                "Rodyti naršymo polangio mygtuką įrankių juostoje",
+                "Prideda pritaikomą įrankių juostos mygtuką naršymo polangiui atverti ar užverti, ypač patogu paslėpus šoninę juostą.",
+                "Naršymo polangis"
+            ),
+            el: navTbPack(
+                "Εμφάνιση κουμπιού πίνακα πλοήγησης στη γραμμή εργαλείων",
+                "Προσθέτει προσαρμόσιμο κουμπί στη γραμμή εργαλείων για άνοιγμα ή κλείσιμο του πίνακα πλοήγησης, ιδανικό σε συμπαγή λειτουργία.",
+                "Πίνακας πλοήγησης"
+            ),
+            ca: navTbPack(
+                "Mostra el botó del panell de navegació a la barra d’eines",
+                "Afegeix un botó personalitzable a la barra d’eines per obrir o tancar el panell de navegació, ideal en mode compacte.",
+                "Panell de navegació"
+            ),
+            eu: navTbPack(
+                "Erakutsi nabigazio-panelaren botoia tresna-barran",
+                "Tresna-barran botoi pertsonalizagarria gehitzen du nabigazio-panela ireki edo ixteko; oso erabilgarria modu trinkoan.",
+                "Nabigazio-panela"
+            ),
+            bs: navTbPack(
+                "Prikaži dugme navigacionog panela na alatnoj traci",
+                "Dodaje prilagodljivo dugme na alatnu traku za otvaranje i zatvaranje navigacionog panela, idealno u kompaktnom načinu rada.",
+                "Navigacioni panel"
+            ),
+            cy: navTbPack(
+                "Dangos botwm toglio’r panel llywio ar y bar offer",
+                "Yn ychwanegu botwm bar offer i agor neu gau’r panel llywio — delfrydol pan fydd y bar ochr wedi’i guddio.",
+                "Panel Llywio"
+            ),
+            "ga-IE": navTbPack(
+                "Taispeáin cnaipe an phainéil nascleanúna ar an mbarra uirlisí",
+                "Cuireann sé cnaipe saincheaptha leis chun an painéal nascleanúna a oscailt nó a dhúnadh, áisiúil nuair a bhíonn an barra taoibh i bhfolach.",
+                "Painéal nascleanúna"
+            ),
+            is: navTbPack(
+                "Sýna rofahnapp fyrir flakkglugga á tækjastiku",
+                "Bætir við sérhannaðum hnappi á tækjastikuna til að opna og loka flakkglugganum, þægilegt þegar hliðarstikan er falin.",
+                "Flakkgluggi"
+            ),
+        };
+
         for (const [localeTag, msg] of Object.entries(MESSAGES)) {
             msg.moveTo =
                 MOVE_TO_MENU_SUBMENU[localeTag] ||
@@ -9217,9 +9785,23 @@
                 HOVER_PREVIEW_OVERRIDES[localeTag] ||
                 (localeTag.startsWith("pt") ? HOVER_PREVIEW_OVERRIDES["pt-BR"] : HOVER_PREVIEW_BASE_EN);
             msg.hoverPreviewTitle = hoverPreviewPack.title;
+            msg.treeColor =
+                TREE_COLOR_PACKS[localeTag] ||
+                (localeTag.startsWith("pt") ? TREE_COLOR_PACKS["pt-BR"] : TREE_COLOR_PACKS["en-US"]);
+            msg.bookmarkTree =
+                BOOKMARK_TREE_PACKS[localeTag] ||
+                (localeTag.startsWith("pt") ? BOOKMARK_TREE_PACKS["pt-BR"] : BOOKMARK_TREE_PACKS["en-US"]);
+            const navToolbarPack =
+                NAVIGATOR_TOOLBAR_PACKS[localeTag] ||
+                (localeTag.startsWith("pt")
+                    ? NAVIGATOR_TOOLBAR_PACKS["pt-BR"]
+                    : NAVIGATOR_TOOLBAR_PACKS["en-US"]);
+            msg.navigatorToolbar = navToolbarPack;
             const ctxItemsMeta = [
                 ["menuShowMoveTo", msg.moveTo],
                 ["menuShowToggle", `${msg.collapseTree} / ${msg.expandTree}`],
+                ["menuShowTreeColor", msg.treeColor.menu],
+                ["menuShowBookmarkTree", msg.bookmarkTree.menu],
                 ["menuShowCloseTree", msg.closeTree],
                 ["menuShowCloseChildren", msg.closeChildren],
                 ["menuShowNewVirtualFolder", msg.manualFolder.menuSelected],
@@ -9258,6 +9840,9 @@
             msg.contextMenuSettings = {
                 heading: ctxPack.heading,
                 titles: ctxTitles,
+                groups: {
+                    "color-bookmark": msg.treeColor.groupTitle,
+                },
             };
             msg.contextMenuMoreSettings = {
                 heading: moreContentPack.ctxMoreHeading,
@@ -9299,6 +9884,7 @@
                 navigatorShowMore: navExtraPack.showMoreDesc,
                 toolbarShowTabBack: tabHistory.toolbarBackDesc,
                 toolbarShowTabForward: tabHistory.toolbarForwardDesc,
+                toolbarShowNavigatorToggle: navToolbarPack.toggleDesc,
                 treeStandaloneOrder: treeStandaloneOrderPack.desc,
                 viewCountWindow: tabSort.viewCountWindowDesc,
                 autoSortByViewCount: tabSort.autoSortByViewCountDesc,

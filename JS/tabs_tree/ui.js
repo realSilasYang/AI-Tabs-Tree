@@ -885,6 +885,17 @@
                 run: (nodes) => ctrl.aiOrganizeWorkspace(nodes),
             },
             sep4: null,
+            treeColor: {
+                dynamicSubmenu: true,
+                getLabel: () => i18n?.strings?.treeColor?.menu || UI_LABELS.treeColor?.menu || "Tree Color",
+                showPref: "menuShowTreeColor",
+            },
+            bookmarkTree: {
+                label: UI_LABELS.bookmarkTree?.menu || "",
+                showPref: "menuShowBookmarkTree",
+                run: (nodes) => ctrl.bookmarkTrees?.(nodes),
+            },
+            sep5: null,
             sortView: {
                 submenu: true,
                 labelKey: "viewMenuSubmenu",
@@ -911,7 +922,7 @@
                 },
                 run: (modeId, nodes) => ctrl.requestSortWorkspaceTabs(modeId, nodes, { anchor: "tabbar" }),
             },
-            sep5: null,
+            sep6: null,
             clearSelected: {
                 label: UI_LABELS.clearTree?.menuSelected || "",
                 showPref: "menuShowClearSelected",
@@ -949,14 +960,22 @@
                 continue;
             }
             if (item.dynamicSubmenu) {
-                const label = i18n?.strings?.[item.labelKey] || UI_LABELS[item.labelKey] || "";
+                const label = item.getLabel
+                    ? item.getLabel()
+                    : i18n?.strings?.[item.labelKey] || UI_LABELS[item.labelKey] || "";
                 const sub = make("menu", { id: `tt-context-${name}`, label });
                 const subPopup = make("menupopup", { id: `tt-context-${name}-popup` });
                 sub.append(subPopup);
                 popup.append(sub);
                 elements[name] = sub;
                 dynamicPopups[name] = subPopup;
-                dynamicSubmenus.push({ name, sub, subPopup, labelKey: item.labelKey });
+                dynamicSubmenus.push({
+                    name,
+                    sub,
+                    subPopup,
+                    labelKey: item.labelKey,
+                    getLabel: item.getLabel || null,
+                });
                 continue;
             }
             if (item.submenu) {
@@ -1004,6 +1023,7 @@
             ["newVirtualFolder", "newSubVirtualFolder", "nest", "moveOut", "detach"],
             ["collapseAll", "expandAll"],
             ["aiRenameTree", "aiReorganizeTree", "aiSelected", "aiWorkspace"],
+            ["treeColor", "bookmarkTree"],
             ["sortView", "sortWorkspace"],
             ["clearSelected", "clearWorkspace"],
         ];
@@ -1028,6 +1048,7 @@
             separators.sep3,
             separators.sep4,
             separators.sep5,
+            separators.sep6,
             sepMore,
         ];
         const moreAnchors = [...moreSeparators, null];
@@ -1128,8 +1149,15 @@
             syncedLocale = currentLocale;
             setAttr(submenu, "label", UI_LABELS.menu);
             for (const entry of dynamicSubmenus) {
-                setAttr(entry.sub, "label", i18n?.strings?.[entry.labelKey] || UI_LABELS[entry.labelKey] || "");
+                setAttr(
+                    entry.sub,
+                    "label",
+                    entry.getLabel
+                        ? entry.getLabel()
+                        : i18n?.strings?.[entry.labelKey] || UI_LABELS[entry.labelKey] || ""
+                );
             }
+            setAttr(elements.bookmarkTree, "label", i18n?.strings?.bookmarkTree?.menu || UI_LABELS.bookmarkTree?.menu || "");
             setAttr(elements.closeTree, "label", UI_LABELS.closeTree);
             setAttr(elements.closeChildren, "label", UI_LABELS.closeChildren);
             setAttr(elements.newSubVirtualFolder, "label", UI_LABELS.manualFolder?.menuNewSubFolder || "");
@@ -1189,10 +1217,12 @@
         const syncAllMenuCountBadges = (nodes) => {
             const treeCtx = ctrl.getContextTreeInfo?.(nodes) || null;
             const clearAvail = ctrl.getClearContextAvailability?.(nodes) || null;
+            const bmAvail = ctrl.getBookmarkTreeAvailability?.(nodes) || null;
             const branchBadge = treeCtx?.branchBadge || null;
             const currentTreeBadge = treeCtx?.currentTreeBadge || null;
             const renameTreeBadge = treeCtx?.renameTargetBadge || currentTreeBadge;
             syncMenuCountBadge(elements.toggle, branchBadge);
+            syncMenuCountBadge(elements.bookmarkTree, bmAvail?.badge || null);
             syncMenuCountBadge(elements.closeTree, branchBadge);
             syncMenuCountBadge(elements.aiRenameTree, renameTreeBadge);
             syncMenuCountBadge(elements.aiReorganizeTree, currentTreeBadge);
@@ -1328,6 +1358,85 @@
             }
             const canMoveTo = allowMoveTo && hasValidMoveTarget;
 
+            const treeColorCtx = ctrl.getTreeColorContext?.(nodes) || {
+                canSetColor: false,
+                activeColor: "",
+                isAuto: true,
+            };
+            const showTreeColorPref = isMenuShown("treeColor");
+            const allowTreeColor = showTreeColorPref || (showMorePref && isMenuMoreShown("treeColor"));
+            const treeColorPopup =
+                dynamicPopups.treeColor || elements.treeColor?.querySelector?.("menupopup");
+            if (treeColorPopup) {
+                treeColorPopup.replaceChildren();
+                if (allowTreeColor && treeColorCtx.canSetColor) {
+                    const snapshotNodes = [...nodes];
+                    const autoLabel =
+                        i18n?.strings?.treeColor?.autoReset ||
+                        UI_LABELS.treeColor?.autoReset ||
+                        "Auto (Default)";
+                    const autoEl = make("menuitem", {
+                        id: "tt-context-treeColor-auto",
+                        class: "menuitem-iconic tt-color-choice-item tt-color-auto-item",
+                        label: autoLabel,
+                        ...(treeColorCtx.isAuto ? { "data-tt-checked": "true" } : {}),
+                    });
+                    if (C.MENU_ICON_SVGS?.treeColorAuto) {
+                        autoEl.style.setProperty("--menuitem-icon", C.MENU_ICON_SVGS.treeColorAuto);
+                    }
+                    autoEl.addEventListener("command", (ev) => {
+                        ev.stopPropagation();
+                        const liveNodes = contextNodes();
+                        restoreContext?.();
+                        const activeNodes = (liveNodes.length ? liveNodes : snapshotNodes).filter(
+                            (n) => n?.isConnected && !n.closing && tree.isNode(n)
+                        );
+                        if (activeNodes.length) {
+                            ctrl.setTreeColor?.(activeNodes, "");
+                        }
+                    });
+                    treeColorPopup.append(autoEl, make("menuseparator"));
+                    const appNames = i18n?.strings?.appearance || {};
+                    for (const [colorKey, hex] of Object.entries(C.FIXED_TREE_COLORS || {})) {
+                        const swatchUri = C.makeColorSwatchDataUri?.(hex) || "";
+                        const colorLabel = appNames[colorKey] || colorKey;
+                        const isSelected = Boolean(
+                            treeColorCtx.activeColor &&
+                                C.resolveGroupColorHex?.(treeColorCtx.activeColor) ===
+                                    C.resolveGroupColorHex?.(hex)
+                        );
+                        const itemEl = make("menuitem", {
+                            id: `tt-context-treeColor-${colorKey}`,
+                            class: "menuitem-iconic tt-color-choice-item",
+                            label: colorLabel,
+                            ...(swatchUri ? { image: swatchUri } : {}),
+                            ...(isSelected ? { "data-tt-checked": "true" } : {}),
+                        });
+                        if (swatchUri) {
+                            itemEl.style.setProperty(
+                                "--menuitem-icon",
+                                `url("${swatchUri.replace(/["\\\r\n]/g, (c) => (c === '"' || c === "\\" ? `\\${c}` : ""))}")`
+                            );
+                        }
+                        itemEl.addEventListener("command", (ev) => {
+                            ev.stopPropagation();
+                            const liveNodes = contextNodes();
+                            restoreContext?.();
+                            const activeNodes = (liveNodes.length ? liveNodes : snapshotNodes).filter(
+                                (n) => n?.isConnected && !n.closing && tree.isNode(n)
+                            );
+                            if (activeNodes.length) {
+                                ctrl.setTreeColor?.(activeNodes, hex);
+                            }
+                        });
+                        treeColorPopup.append(itemEl);
+                    }
+                }
+            }
+
+            const bmAvail = ctrl.getBookmarkTreeAvailability?.(nodes) || {
+                canBookmark: false,
+            };
             const aiAvail = ctrl.getAiContextAvailability?.(nodes) || {
                 canSelected: false,
                 canWorkspace: false,
@@ -1347,6 +1456,8 @@
             const availability = {
                 moveTo: canMoveTo,
                 toggle: hasBranchTargets,
+                treeColor: allowTreeColor && Boolean(treeColorCtx.canSetColor),
+                bookmarkTree: Boolean(bmAvail.canBookmark),
                 closeTree: hasBranchTargets,
                 closeChildren: hasChildren,
                 newVirtualFolder: Boolean(ctrl.canWrapInManualVirtualFolder?.(roots)),
@@ -1396,6 +1507,11 @@
                 collapsed ? UI_LABELS.expandTree : UI_LABELS.collapseTree
             );
             elements.toggle.toggleAttribute("tt-collapsed", collapsed);
+            setAttr(
+                elements.bookmarkTree,
+                "label",
+                i18n?.strings?.bookmarkTree?.menu || UI_LABELS.bookmarkTree?.menu || ""
+            );
             setAttr(
                 elements.newVirtualFolder,
                 "label",
@@ -1470,6 +1586,7 @@
                 separators.sep3,
                 separators.sep4,
                 separators.sep5,
+                separators.sep6,
             ]);
             sepMore.hidden = !(hasMainItems && showMoreItem);
             more.hidden = !showMoreItem;

@@ -1184,9 +1184,12 @@
         SIDEBAR_PREVIEW_ID,
         TAB_FAVICON_PAINT_PROPS,
         TAB_FAVICON_STYLE_PROPS,
+        FIXED_TREE_COLORS,
+        getFixedTreeColor,
         getMaxTreeDepth,
         getTreeStandaloneOrder,
         isOptEnabled,
+        SHORTCUTS,
         TAB_EVENTS,
         VIRTUAL_GROUP_ICON,
         VIRTUAL_PAGE_VERSION,
@@ -1278,19 +1281,182 @@
         return host[TD_CONSUMED_STORE_KEY];
     }
 
-    const removeLegacyNavigatorToolbarButton = () => {
+    const NAVIGATOR_TOGGLE_WIDGET_ID = "tt-navigator-toggle-button";
+    const NAVIGATOR_TOGGLE_PREF = "toolbarShowNavigatorToggle";
+
+    function getNavigatorToggleCUI() {
+        if (window.CustomizableUI) {
+            return window.CustomizableUI;
+        }
         try {
-            const cui =
-                window.CustomizableUI ||
+            return (
                 globalThis.ChromeUtils?.importESModule?.(
                     "resource:///modules/CustomizableUI.sys.mjs"
-                )?.CustomizableUI;
-            cui?.removeWidgetFromArea?.("tt-navigator-toggle-button");
-            cui?.destroyWidget?.("tt-navigator-toggle-button");
+                )?.CustomizableUI ?? null
+            );
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function scrubWidgetFromUiCustomizationState(widgetId) {
+        if (!widgetId) {
+            return;
+        }
+        try {
+            const raw = Services.prefs.getStringPref("browser.uiCustomization.state", "");
+            if (!raw || !raw.includes(widgetId)) {
+                return;
+            }
+            const parsed = JSON.parse(raw);
+            let changed = false;
+            if (parsed?.placements && typeof parsed.placements === "object") {
+                for (const [area, list] of Object.entries(parsed.placements)) {
+                    if (Array.isArray(list) && list.includes(widgetId)) {
+                        parsed.placements[area] = list.filter((id) => id !== widgetId);
+                        changed = true;
+                    }
+                }
+            }
+            if (Array.isArray(parsed?.seen) && parsed.seen.includes(widgetId)) {
+                parsed.seen = parsed.seen.filter((id) => id !== widgetId);
+                changed = true;
+            }
+            if (changed) {
+                Services.prefs.setStringPref("browser.uiCustomization.state", JSON.stringify(parsed));
+            }
         } catch (_) {}
-        document?.getElementById?.("tt-navigator-toggle-button")?.remove?.();
+    }
+
+    function getNavigatorToggleButtonText() {
+        const navLabel =
+            i18n?.strings?.navigatorToolbar?.buttonLabel ||
+            i18n?.strings?.navigator?.title ||
+            i18n?.strings?.menu ||
+            "Navigation Panel";
+        let shortcutText = "";
+        try {
+            const navDef = SHORTCUTS?.DEFS?.find?.((d) => d.actionId === "navigator" || d.prefProp === "shortcutNavigator");
+            const spec = navDef ? SHORTCUTS.readPref(Services, navDef) : null;
+            shortcutText = spec ? SHORTCUTS.format(spec) : "";
+        } catch (_) {}
+        const tooltip = shortcutText ? `${navLabel} (${shortcutText})` : navLabel;
+        return { label: navLabel, tooltip };
+    }
+
+    function updateNavigatorToggleButtonEl(doc, btn) {
+        if (!doc || !btn) {
+            return;
+        }
+        const { label, tooltip } = getNavigatorToggleButtonText();
+        btn.setAttribute("label", label);
+        btn.setAttribute("aria-label", label);
+        btn.setAttribute("tooltiptext", tooltip);
+        const isOpen = Boolean(doc.documentElement?.hasAttribute?.("tt-nav-open"));
+        if (isOpen) {
+            btn.setAttribute("open", "true");
+            btn.setAttribute("checked", "true");
+            btn.setAttribute("aria-pressed", "true");
+        } else {
+            btn.removeAttribute("open");
+            btn.removeAttribute("checked");
+            btn.setAttribute("aria-pressed", "false");
+        }
+    }
+
+    function syncAllNavigatorToggleButtons() {
+        try {
+            const winEnum = Services?.wm?.getEnumerator?.("navigator:browser");
+            while (winEnum?.hasMoreElements?.()) {
+                const win = winEnum.getNext();
+                if (!win || win.closed) {
+                    continue;
+                }
+                const btn = win.document?.getElementById?.(NAVIGATOR_TOGGLE_WIDGET_ID);
+                if (btn) {
+                    updateNavigatorToggleButtonEl(win.document, btn);
+                }
+            }
+        } catch (_) {}
+    }
+
+    function buildNavigatorToggleButton(doc) {
+        const btn = doc.createXULElement("toolbarbutton");
+        btn.id = NAVIGATOR_TOGGLE_WIDGET_ID;
+        btn.className = "toolbarbutton-1 chromeclass-toolbar-additional";
+        btn.setAttribute("removable", "true");
+        btn.setAttribute("overflows", "false");
+        btn.setAttribute("context", "");
+        updateNavigatorToggleButtonEl(doc, btn);
+        btn.addEventListener("command", () => {
+            doc?.defaultView?.gTabsTree?.toggleNavigatorFromToolbar?.();
+        });
+        return btn;
+    }
+
+    function removeNavigatorToolbarWidget({ clearPlacement = false } = {}) {
+        const cui = getNavigatorToggleCUI();
+        if (cui) {
+            if (clearPlacement) {
+                try {
+                    cui.removeWidgetFromArea?.(NAVIGATOR_TOGGLE_WIDGET_ID);
+                } catch (_) {}
+            }
+            try {
+                cui.destroyWidget?.(NAVIGATOR_TOGGLE_WIDGET_ID);
+            } catch (_) {}
+        }
+        if (clearPlacement) {
+            scrubWidgetFromUiCustomizationState(NAVIGATOR_TOGGLE_WIDGET_ID);
+        }
+        try {
+            const winEnum = Services?.wm?.getEnumerator?.("navigator:browser");
+            while (winEnum?.hasMoreElements?.()) {
+                const win = winEnum.getNext();
+                win?.document?.getElementById?.(NAVIGATOR_TOGGLE_WIDGET_ID)?.remove?.();
+                win?.document?.getElementById?.("tt-navigator-toggle-tooltip")?.remove?.();
+            }
+        } catch (_) {}
+        document?.getElementById?.(NAVIGATOR_TOGGLE_WIDGET_ID)?.remove?.();
         document?.getElementById?.("tt-navigator-toggle-tooltip")?.remove?.();
-    };
+    }
+
+    function syncNavigatorToolbarWidget() {
+        if (!isOptEnabled(NAVIGATOR_TOGGLE_PREF, false)) {
+            removeNavigatorToolbarWidget({ clearPlacement: true });
+            return;
+        }
+        const cui = getNavigatorToggleCUI();
+        if (!cui) {
+            return;
+        }
+        const hadPlacement = Boolean(cui.getPlacementOfWidget?.(NAVIGATOR_TOGGLE_WIDGET_ID));
+        const existing = cui.getWidget?.(NAVIGATOR_TOGGLE_WIDGET_ID);
+        if (!existing || existing.provider !== cui.PROVIDER_API) {
+            try {
+                cui.createWidget({
+                    id: NAVIGATOR_TOGGLE_WIDGET_ID,
+                    type: "custom",
+                    defaultArea: cui.AREA_NAVBAR,
+                    onBuild: (doc) => buildNavigatorToggleButton(doc),
+                });
+            } catch (_) {}
+        }
+        if (!hadPlacement && !cui.getPlacementOfWidget?.(NAVIGATOR_TOGGLE_WIDGET_ID)) {
+            const anchorPlacement =
+                cui.getPlacementOfWidget?.("sidebar-button") ||
+                cui.getPlacementOfWidget?.("forward-button") ||
+                cui.getPlacementOfWidget?.("back-button");
+            const insertPos =
+                anchorPlacement?.area === cui.AREA_NAVBAR
+                    ? anchorPlacement.position + 1
+                    : undefined;
+            try {
+                cui.addWidgetToArea?.(NAVIGATOR_TOGGLE_WIDGET_ID, cui.AREA_NAVBAR, insertPos);
+            } catch (_) {}
+        }
+        syncAllNavigatorToggleButtons();
+    }
 
     class TabsTree {
         tree = new Tree();
@@ -1310,6 +1476,9 @@
                 if (nodes) {
                     for (const n of nodes) {
                         this.#clearWaiter(n);
+                        if (this.tree.parentOf(n)) {
+                            this.#clearCustomTreeColorAttrs(n);
+                        }
                     }
                 }
                 this.scheduleFlush();
@@ -1468,11 +1637,11 @@
 
         /** 初始化事件监听、Zen 原生补丁、快捷键/右键菜单，并恢复当前窗口已有会话树状态。 */
         init() {
-            removeLegacyNavigatorToolbarButton();
+            syncNavigatorToolbarWidget();
             this.#activeTab = gBrowser.selectedTab;
             this.#tabHistory = createTabHistoryFeature(this);
             const syncParentNavigator = () => {
-                if (isOptEnabled(NAVIGATOR_ENABLED)) {
+                if (isOptEnabled(NAVIGATOR_ENABLED) || isOptEnabled(NAVIGATOR_TOGGLE_PREF, false)) {
                     this.#ensureParentNavigator();
                 } else {
                     this.#parentNavigator?.destroy();
@@ -1487,6 +1656,20 @@
                 this.#parentNavigator = null;
                 this.#tabHistory?.destroy?.();
                 this.#tabHistory = null;
+                let anyOtherAlive = false;
+                try {
+                    const winEnum = Services?.wm?.getEnumerator?.("navigator:browser");
+                    while (winEnum?.hasMoreElements?.()) {
+                        const w = winEnum.getNext();
+                        if (w && w !== window && !w.closed && w.gTabsTree) {
+                            anyOtherAlive = true;
+                            break;
+                        }
+                    }
+                } catch (_) {}
+                if (!anyOtherAlive) {
+                    removeNavigatorToolbarWidget({ clearPlacement: false });
+                }
             });
             document.documentElement.style.setProperty("--tt-indent-step", `${INDENT_PX}px`);
             const syncCmiZenUiFlag = () => {
@@ -1520,6 +1703,11 @@
                             return;
                         }
                         if (data === PREF_BRANCH + NAVIGATOR_ENABLED) {
+                            syncParentNavigator();
+                            return;
+                        }
+                        if (data === PREF_BRANCH + NAVIGATOR_TOGGLE_PREF) {
+                            syncNavigatorToolbarWidget();
                             syncParentNavigator();
                             return;
                         }
@@ -1578,6 +1766,7 @@
                             this.#shortcuts?.refresh?.();
                             this.#treeMenu?.syncShortcuts?.();
                             this.#tabHistory?.syncUI?.();
+                            syncAllNavigatorToggleButtons();
                             return;
                         }
                         if (data.startsWith(`${PREF_BRANCH}ai`)) {
@@ -3186,6 +3375,7 @@
                 this.store.persistAll();
             }
             this.#tabHistory?.syncUI?.();
+            syncAllNavigatorToggleButtons();
             this.#parentNavigator?.refreshSortState?.();
             this.#parentNavigator?.refresh?.();
             this.#refreshOpenSettingsDocs();
@@ -8647,15 +8837,27 @@
             return icons;
         }
 
-        /** 解析虚拟文件夹当前实际生效的着色（子虚拟文件夹自动继承父/顶层树颜色，不再单独持色）。 */
+        /** 解析虚拟文件夹当前实际生效的着色（优先级：单树自定义色 > 全局固定树色 > 虚拟分组自身配色 > 自动色）。 */
         #resolveEffectiveVirtualFolderColor(tabOrNode, meta = null) {
             const tree = this.tree;
             const node = tree.isNode(tabOrNode) ? tabOrNode : tree.nodeOf(tabOrNode);
             const tab = node ? tree.leadOf(node) : tabOrNode;
             const isNested = Boolean(node && tree.isNode(node) && tree.parentOf(node) !== null);
+            const topRoot = isNested ? this.#topTreeRootOf(node) : node;
+            const topLead = topRoot ? tree.leadOf(topRoot) : tab;
+            const userTreeColor = resolveGroupColorHex(
+                topLead?.getAttribute?.(ATTR.customTreeColor) ||
+                    topRoot?.getAttribute?.(ATTR.customTreeColor) ||
+                    ""
+            );
+            if (userTreeColor) {
+                return userTreeColor;
+            }
+            const fixedColor = getFixedTreeColor();
+            if (fixedColor) {
+                return fixedColor;
+            }
             if (isNested) {
-                const topRoot = this.#topTreeRootOf(node);
-                const topLead = topRoot ? tree.leadOf(topRoot) : null;
                 return (
                     resolveGroupColorHex(tab?.style?.getPropertyValue?.("--tt-tree-color") || "") ||
                     resolveGroupColorHex(topLead?.style?.getPropertyValue?.("--tt-tree-color") || "") ||
@@ -8702,6 +8904,7 @@
                     }
                     const isNested = tree.parentOf(node) !== null;
                     if (isNested) {
+                        this.#clearCustomTreeColorAttrs(node);
                         if (tab.hasAttribute(ATTR.virtualGroupColor) || meta.groupColor) {
                             tab.removeAttribute(ATTR.virtualGroupColor);
                             if (node !== tab) {
@@ -8709,14 +8912,26 @@
                             }
                             meta.groupColor = "";
                         }
-                    } else if (!meta.groupColor) {
-                        const promotedColor =
-                            resolveGroupColorHex(tab.style?.getPropertyValue?.("--tt-tree-color") || "") ||
-                            resolveGroupColorHex(meta.renderedFolderColor || "") ||
-                            this.#pickNextManualFolderColor(section, null);
-                        meta.groupColor = promotedColor;
-                        tab.setAttribute(ATTR.virtualGroupColor, promotedColor);
-                        tab.style?.setProperty?.("--tt-tree-color", promotedColor);
+                    } else {
+                        const explicitUserColor = resolveGroupColorHex(
+                            tab.getAttribute?.(ATTR.customTreeColor) ||
+                                node.getAttribute?.(ATTR.customTreeColor) ||
+                                ""
+                        );
+                        if (explicitUserColor) {
+                            meta.groupColor = explicitUserColor;
+                            tab.setAttribute(ATTR.virtualGroupColor, explicitUserColor);
+                            tab.style?.setProperty?.("--tt-custom-tree-color", explicitUserColor);
+                            tab.style?.setProperty?.("--tt-tree-color", explicitUserColor);
+                        } else if (!meta.groupColor) {
+                            const promotedColor =
+                                resolveGroupColorHex(tab.style?.getPropertyValue?.("--tt-tree-color") || "") ||
+                                resolveGroupColorHex(meta.renderedFolderColor || "") ||
+                                this.#pickNextManualFolderColor(section, null);
+                            meta.groupColor = promotedColor;
+                            tab.setAttribute(ATTR.virtualGroupColor, promotedColor);
+                            tab.style?.setProperty?.("--tt-tree-color", promotedColor);
+                        }
                     }
                     const targetColor = this.#resolveEffectiveVirtualFolderColor(tab, meta);
                     if (meta.customIcon) {
@@ -9949,6 +10164,13 @@
                 }
                 const parentWaiter = this.#getActiveWaiterForTab(node, tab, parentId);
                 const parentWaiterTargets = parentWaiter?.targets ?? [];
+                const parentCustomColor = !parentId
+                    ? resolveGroupColorHex(
+                          tab.getAttribute?.(ATTR.customTreeColor) ||
+                              node?.getAttribute?.(ATTR.customTreeColor) ||
+                              ""
+                      )
+                    : "";
                 this.#clearWaiter(node);
                 this.#clearWaiter(tab);
                 // 展开态关闭父标签时：先让直属存活子标签上提一级保持树不散架，同时登记原父节点等待队列以便撤销关闭时原位重收编
@@ -9975,6 +10197,15 @@
                           ? { id: childId, prevSibId: prevChildId, nextSibId: nextChildId }
                           : null;
                     tree.setParentId(child, parentId);
+                    if (
+                        parentCustomColor &&
+                        !parentId &&
+                        (tree.hasChildren(child) || child.hasAttribute?.(ATTR.virtualGroup))
+                    ) {
+                        for (const member of [child, ...tree.membersOf(child)]) {
+                            member?.setAttribute?.(ATTR.customTreeColor, parentCustomColor);
+                        }
+                    }
                     this.#deferWaiter(child, targets, metaOverride, parentId);
                 }
             }
@@ -12630,10 +12861,25 @@
             this.rebuild(true);
         }
 
+        #clearCustomTreeColorAttrs(nodeOrTab) {
+            if (!nodeOrTab) {
+                return;
+            }
+            const tree = this.tree;
+            const items = tree?.isNode?.(nodeOrTab)
+                ? [...new Set([nodeOrTab, ...tree.membersOf(nodeOrTab)])]
+                : [nodeOrTab];
+            for (const item of items) {
+                item?.removeAttribute?.(ATTR.customTreeColor);
+                item?.style?.removeProperty?.("--tt-custom-tree-color");
+            }
+        }
+
         #applyNestBatch(roots, target) {
             const tree = this.tree;
             for (const r of roots) {
                 this.#clearWaiter(r);
+                this.#clearCustomTreeColorAttrs(r);
                 tree.setParent(r, target);
                 const subtree = tree.subtreeOf(r);
                 const tail = tree.contiguousTailOf(target, new Set(subtree));
@@ -12973,9 +13219,26 @@
             const defaultTitle =
                 String(options?.title || i18n.strings.manualFolder?.defaultName || i18n.strings.virtualGroup || "New Branch").trim();
             const isSubFolder = Boolean(commonParent);
+            const rootCustomColors = !isSubFolder
+                ? roots.map((r) => {
+                      const lead = tree.leadOf(r);
+                      return resolveGroupColorHex(
+                          lead?.getAttribute?.(ATTR.customTreeColor) || r.getAttribute?.(ATTR.customTreeColor) || ""
+                      );
+                  })
+                : [];
+            const inheritedWrapperCustomColor =
+                !isSubFolder &&
+                rootCustomColors.length > 0 &&
+                rootCustomColors[0] &&
+                rootCustomColors.every((c) => c === rootCustomColors[0])
+                    ? rootCustomColors[0]
+                    : "";
             const ownGroupColor = isSubFolder
                 ? ""
-                : resolveGroupColorHex(options?.color || "") || this.#pickNextManualFolderColor(section, null);
+                : resolveGroupColorHex(options?.color || "") ||
+                  inheritedWrapperCustomColor ||
+                  this.#pickNextManualFolderColor(section, null);
             const initialTintColor = isSubFolder
                 ? this.#resolveEffectiveVirtualFolderColor(commonParent)
                 : ownGroupColor;
@@ -13000,6 +13263,9 @@
             if (!folderTab) {
                 return null;
             }
+            if (inheritedWrapperCustomColor) {
+                folderTab.setAttribute(ATTR.customTreeColor, inheritedWrapperCustomColor);
+            }
             if (commonParent) {
                 tree.setParent(folderTab, commonParent);
                 if (commonParent.hasAttribute?.(ATTR.virtualGroup)) {
@@ -13012,6 +13278,7 @@
             let tailNode = folderTab;
             for (const r of roots) {
                 this.#clearWaiter(r);
+                this.#clearCustomTreeColorAttrs(r);
                 const subtree = tree.subtreeOf(r).filter((n) => n && n.isConnected && !n.closing);
                 if (!subtree.length) {
                     continue;
@@ -13603,9 +13870,16 @@
             if (!countText) {
                 return null;
             }
+            const userCustomColor =
+                lead.style?.getPropertyValue?.("--tt-custom-tree-color")?.trim() ||
+                node.style?.getPropertyValue?.("--tt-custom-tree-color")?.trim() ||
+                lead.getAttribute?.(ATTR.customTreeColor)?.trim() ||
+                node.getAttribute?.(ATTR.customTreeColor)?.trim() ||
+                "";
             const fixedColor =
                 document.documentElement?.style?.getPropertyValue?.("--tt-fixed-tree-color")?.trim() || "";
             const treeColor =
+                userCustomColor ||
                 fixedColor ||
                 lead.style?.getPropertyValue?.("--tt-tree-color")?.trim() ||
                 node.style?.getPropertyValue?.("--tt-tree-color")?.trim() ||
@@ -13738,6 +14012,7 @@
                             s.virtualSourceKey ||
                             s.virtualOpener ||
                             s.virtualGroupColor ||
+                            s.customTreeColor ||
                             (Array.isArray(s.waiting) && s.waiting.length > 0) ||
                             (Array.isArray(s.ancestors) && s.ancestors.length > 0))
                 );
@@ -13807,6 +14082,394 @@
 
         clearWorkspaceTreeInfo(contextNodes = null) {
             return this.#clearTreeInfo({ scope: "workspace", contextNodes, wholeTree: true });
+        }
+
+        getTreeColorContext(contextNodes = null) {
+            const tree = this.tree;
+            const ctx = this.getContextTreeInfo(contextNodes);
+            const roots = ctx.topRoots.filter(
+                (r) => r.hasAttribute(ATTR.hasChildren) || r.hasAttribute(ATTR.virtualGroup)
+            );
+            if (!roots.length) {
+                return { canSetColor: false, roots: [], activeColor: "", isAuto: true };
+            }
+            const colors = roots.map((r) => {
+                const lead = tree.leadOf(r);
+                return resolveGroupColorHex(
+                    lead?.getAttribute?.(ATTR.customTreeColor) ||
+                        r.getAttribute?.(ATTR.customTreeColor) ||
+                        ""
+                );
+            });
+            const first = colors[0] || "";
+            const allSame = colors.every((c) => c === first);
+            return {
+                canSetColor: true,
+                roots,
+                activeColor: allSame ? first : null,
+                isAuto: allSame && !first,
+            };
+        }
+
+        setTreeColor(contextNodes = null, colorChoice = "") {
+            if (this.#stopped) {
+                return 0;
+            }
+            const tree = this.tree;
+            const { roots } = this.getTreeColorContext(contextNodes);
+            if (!roots.length) {
+                return 0;
+            }
+            const hex = colorChoice ? resolveGroupColorHex(colorChoice) : "";
+            for (const root of roots) {
+                const targets = [...new Set([root, ...tree.membersOf(root)])];
+                const lead = tree.leadOf(root) || root;
+                for (const item of targets) {
+                    if (hex) {
+                        item?.setAttribute?.(ATTR.customTreeColor, hex);
+                    } else {
+                        item?.removeAttribute?.(ATTR.customTreeColor);
+                    }
+                }
+                if (root.hasAttribute(ATTR.virtualGroup) || lead.hasAttribute?.(ATTR.virtualGroup)) {
+                    const meta = this.#getVirtualMeta(lead, true);
+                    if (hex) {
+                        lead.setAttribute(ATTR.virtualGroupColor, hex);
+                        if (meta) {
+                            meta.groupColor = hex;
+                            meta.renderedFolderColor = "";
+                        }
+                    } else {
+                        lead.removeAttribute(ATTR.virtualGroupColor);
+                        if (meta) {
+                            meta.groupColor = "";
+                            meta.renderedFolderColor = "";
+                        }
+                    }
+                }
+            }
+            this.rebuild(true);
+            this.store.persistAll();
+            this.#parentNavigator?.refresh?.();
+            return roots.length;
+        }
+
+        #nodeDisplayTitleForBookmark(node) {
+            const tree = this.tree;
+            const lead = tree.leadOf(node) || node;
+            const meta = lead?.hasAttribute?.(ATTR.virtualGroup) ? this.#getVirtualMeta(lead, false) : null;
+            const title = String(
+                meta?.customTitle ||
+                    meta?.groupTitle ||
+                    lead?.zenStaticLabel ||
+                    lead?.getAttribute?.("zen-static-label") ||
+                    lead?.linkedBrowser?.contentTitle ||
+                    lead?.label ||
+                    lead?.getAttribute?.("label") ||
+                    node?.label ||
+                    node?.getAttribute?.("label") ||
+                    ""
+            ).trim();
+            return title || i18n.strings.virtualGroup || "Tabs Tree";
+        }
+
+        #extractBookmarkableTabInfo(tab, PlacesUtilsRef) {
+            if (!tab || tab.closing || tab.hasAttribute?.(ATTR.virtualGroup) || tab.hasAttribute?.("zen-empty-tab")) {
+                return null;
+            }
+            let rawUrl = "";
+            try {
+                rawUrl = String(tab.linkedBrowser?.currentURI?.spec || "").trim();
+            } catch (_) {}
+            if (!rawUrl || rawUrl === "about:blank") {
+                try {
+                    const ssRestore = tab.linkedBrowser?.__SS_restore_data;
+                    if (Array.isArray(ssRestore?.entries) && ssRestore.entries.length) {
+                        const idx = Math.max(
+                            0,
+                            Math.min(ssRestore.entries.length - 1, (Number(ssRestore.index) || 1) - 1)
+                        );
+                        rawUrl = String(ssRestore.entries[idx]?.url || "").trim();
+                    }
+                } catch (_) {}
+            }
+            if (!rawUrl || rawUrl === "about:blank") {
+                try {
+                    const rawState = SessionStore?.getTabState?.(tab);
+                    const parsed = rawState ? JSON.parse(rawState) : null;
+                    if (Array.isArray(parsed?.entries) && parsed.entries.length) {
+                        const idx = Math.max(
+                            0,
+                            Math.min(parsed.entries.length - 1, (Number(parsed.index) || 1) - 1)
+                        );
+                        rawUrl = String(parsed.entries[idx]?.url || "").trim();
+                    }
+                } catch (_) {}
+            }
+            if (!rawUrl || rawUrl === "about:blank") {
+                rawUrl = String(
+                    tab._zenPinnedInitialState?.url || tab.getAttribute?.("zen-pinned-entry-url") || ""
+                ).trim();
+            }
+            if (
+                !rawUrl ||
+                rawUrl === "about:blank" ||
+                rawUrl === "about:newtab" ||
+                rawUrl === "about:home" ||
+                isVirtualGroupUrl(rawUrl) ||
+                isModOwnedUrl(rawUrl)
+            ) {
+                return null;
+            }
+            let uri = null;
+            try {
+                uri = Services.io.newURI(rawUrl);
+                uri = Services.io.createExposableURI(uri);
+            } catch (_) {
+                return null;
+            }
+            const spec = String(uri?.spec || "").trim();
+            if (
+                !spec ||
+                spec === "about:blank" ||
+                spec === "about:newtab" ||
+                spec === "about:home" ||
+                spec.startsWith("javascript:") ||
+                spec.startsWith("place:") ||
+                isVirtualGroupUrl(spec) ||
+                isModOwnedUrl(spec)
+            ) {
+                return null;
+            }
+            try {
+                new window.URL(spec);
+            } catch (_) {
+                return null;
+            }
+            const title =
+                String(
+                    tab.zenStaticLabel ||
+                        tab.getAttribute?.("zen-static-label") ||
+                        tab.linkedBrowser?.contentTitle ||
+                        tab.label ||
+                        tab.getAttribute?.("label") ||
+                        ""
+                ).trim() || spec;
+            return {
+                type: PlacesUtilsRef.bookmarks.TYPE_BOOKMARK,
+                url: spec,
+                title,
+            };
+        }
+
+        #buildBookmarkEntriesForNode(node, PlacesUtilsRef) {
+            if (!node || !node.isConnected || node.closing) {
+                return [];
+            }
+            const tree = this.tree;
+            const childEntries = tree
+                .childrenOf(node)
+                .flatMap((child) => this.#buildBookmarkEntriesForNode(child, PlacesUtilsRef));
+            const lead = tree.leadOf(node) || node;
+            const isVirtual = Boolean(
+                node.hasAttribute?.(ATTR.virtualGroup) || lead?.hasAttribute?.(ATTR.virtualGroup)
+            );
+            if (isVirtual) {
+                if (!childEntries.length) {
+                    return [];
+                }
+                return [
+                    {
+                        type: PlacesUtilsRef.bookmarks.TYPE_FOLDER,
+                        title: this.#nodeDisplayTitleForBookmark(node),
+                        children: childEntries,
+                    },
+                ];
+            }
+            const ownBookmarks = tree
+                .membersOf(node)
+                .map((m) => this.#extractBookmarkableTabInfo(m, PlacesUtilsRef))
+                .filter(Boolean);
+            if (childEntries.length) {
+                return [
+                    {
+                        type: PlacesUtilsRef.bookmarks.TYPE_FOLDER,
+                        title: this.#nodeDisplayTitleForBookmark(node),
+                        children: [...ownBookmarks, ...childEntries],
+                    },
+                ];
+            }
+            return ownBookmarks;
+        }
+
+        #resolveBookmarkTreeTarget(contextNodes = null) {
+            const tree = this.tree;
+            const ctx = this.getContextTreeInfo(contextNodes);
+            const roots = this.normalizeActionRoots(ctx.validNodes);
+            const hasTreeTarget = ctx.topRoots.some(
+                (r) => r.hasAttribute(ATTR.hasChildren) || r.hasAttribute(ATTR.virtualGroup)
+            );
+            if (!hasTreeTarget || !roots.length) {
+                return { canBookmark: false, defaultTitle: "", planNodes: [], singleTarget: null };
+            }
+            if (roots.length === 1) {
+                const only = roots[0];
+                const target =
+                    only.hasAttribute(ATTR.hasChildren) || only.hasAttribute(ATTR.virtualGroup)
+                        ? only
+                        : ctx.currentTreeRoot || only;
+                if (!target || (!target.hasAttribute(ATTR.hasChildren) && !target.hasAttribute(ATTR.virtualGroup))) {
+                    return { canBookmark: false, defaultTitle: "", planNodes: [], singleTarget: null };
+                }
+                return {
+                    canBookmark: true,
+                    defaultTitle: this.#nodeDisplayTitleForBookmark(target),
+                    planNodes: [target],
+                    singleTarget: target,
+                    badge: this.getNodeNavigatorCountBadge(target),
+                };
+            }
+            const bmStrings = i18n.strings.bookmarkTree || {};
+            const defaultTitle =
+                ctx.topRoots.length === 1
+                    ? this.#nodeDisplayTitleForBookmark(ctx.topRoots[0])
+                    : bmStrings.multiDefaultName || i18n.strings.menu || "Tab Trees";
+            return {
+                canBookmark: true,
+                defaultTitle,
+                planNodes: roots,
+                singleTarget: null,
+                badge: null,
+            };
+        }
+
+        getBookmarkTreeAvailability(contextNodes = null) {
+            const resolved = this.#resolveBookmarkTreeTarget(contextNodes);
+            return {
+                canBookmark: resolved.canBookmark,
+                isMulti: Boolean(resolved.planNodes.length > 1),
+                badge: resolved.badge || null,
+            };
+        }
+
+        async bookmarkTrees(contextNodes = null, dialogOptions = null) {
+            if (this.#stopped) {
+                return false;
+            }
+            const resolved = this.#resolveBookmarkTreeTarget(contextNodes);
+            if (!resolved.canBookmark) {
+                return false;
+            }
+            const bmStrings = i18n.strings.bookmarkTree || {};
+            let PlacesUtilsRef = window.PlacesUtils;
+            if (!PlacesUtilsRef) {
+                try {
+                    PlacesUtilsRef = ChromeUtils?.importESModule?.(
+                        "resource://gre/modules/PlacesUtils.sys.mjs"
+                    )?.PlacesUtils;
+                } catch (_) {}
+            }
+            let PlacesUIUtilsRef = window.PlacesUIUtils;
+            if (!PlacesUIUtilsRef) {
+                for (const modUrl of [
+                    "moz-src/browser/components/places/PlacesUIUtils.sys.mjs",
+                    "resource:///modules/PlacesUIUtils.sys.mjs",
+                ]) {
+                    try {
+                        PlacesUIUtilsRef = ChromeUtils?.importESModule?.(modUrl)?.PlacesUIUtils;
+                        if (PlacesUIUtilsRef) {
+                            break;
+                        }
+                    } catch (_) {}
+                }
+            }
+            if (!PlacesUtilsRef?.bookmarks || !PlacesUIUtilsRef?.showBookmarkDialog) {
+                return false;
+            }
+            const tree = this.tree;
+            let children = [];
+            if (resolved.singleTarget) {
+                const target = resolved.singleTarget;
+                const lead = tree.leadOf(target) || target;
+                const isVirtual = Boolean(
+                    target.hasAttribute?.(ATTR.virtualGroup) || lead?.hasAttribute?.(ATTR.virtualGroup)
+                );
+                const ownBookmarks = isVirtual
+                    ? []
+                    : tree
+                          .membersOf(target)
+                          .map((m) => this.#extractBookmarkableTabInfo(m, PlacesUtilsRef))
+                          .filter(Boolean);
+                const childEntries = tree
+                    .childrenOf(target)
+                    .flatMap((c) => this.#buildBookmarkEntriesForNode(c, PlacesUtilsRef));
+                children = [...ownBookmarks, ...childEntries];
+            } else {
+                children = resolved.planNodes.flatMap((r) =>
+                    this.#buildBookmarkEntriesForNode(r, PlacesUtilsRef)
+                );
+            }
+            if (!children.length) {
+                this.#noticeToast?.show(bmStrings.toastEmpty || "", { icon: "warn" });
+                return false;
+            }
+
+            let folderGuid = "";
+            if (dialogOptions?.skipDialog && dialogOptions?.parentGuid) {
+                const created = await PlacesUtilsRef.bookmarks.insert({
+                    type: PlacesUtilsRef.bookmarks.TYPE_FOLDER,
+                    parentGuid: dialogOptions.parentGuid,
+                    title: dialogOptions.title || resolved.defaultTitle,
+                });
+                folderGuid = created?.guid || "";
+            } else {
+                folderGuid = await PlacesUIUtilsRef.showBookmarkDialog(
+                    {
+                        action: "add",
+                        type: "folder",
+                        title: resolved.defaultTitle,
+                        hiddenRows: [],
+                    },
+                    window.top || window
+                );
+            }
+            if (!folderGuid) {
+                return false;
+            }
+
+            try {
+                await PlacesUtilsRef.bookmarks.insertTree({ guid: folderGuid, children });
+            } catch (err) {
+                try {
+                    await PlacesUtilsRef.bookmarks.remove(folderGuid);
+                } catch (_) {}
+                console.error(`[Sine:${SCRIPT_NAME}] 收藏标签树失败:`, err);
+                this.#noticeToast?.show(bmStrings.toastFailed || "", { icon: "warn" });
+                return false;
+            }
+
+            let folderCount = 1;
+            let bookmarkCount = 0;
+            const countItems = (list) => {
+                for (const entry of list) {
+                    if (entry.type === PlacesUtilsRef.bookmarks.TYPE_FOLDER) {
+                        folderCount++;
+                        if (Array.isArray(entry.children)) {
+                            countItems(entry.children);
+                        }
+                    } else if (entry.type === PlacesUtilsRef.bookmarks.TYPE_BOOKMARK) {
+                        bookmarkCount++;
+                    }
+                }
+            };
+            countItems(children);
+            const msg = (bmStrings.toastSuccess || "")
+                .replace("{folders}", String(folderCount))
+                .replace("{count}", String(bookmarkCount));
+            if (msg) {
+                this.#noticeToast?.show(msg, { icon: "success" });
+            }
+            return { guid: folderGuid, folderCount, bookmarkCount };
         }
 
         #resetClearedPinnedAndSourceRefs(tab, node, section) {
@@ -14047,6 +14710,7 @@
                         for (const attr of [
                             ATTR.parent,
                             ATTR.collapsed,
+                            ATTR.customTreeColor,
                             ATTR.depth,
                             ATTR.hasChildren,
                             ATTR.hidden,
@@ -14757,6 +15421,10 @@
             return Boolean(nav?.toggleFromShortcut?.());
         }
 
+        toggleNavigatorFromToolbar() {
+            return this.toggleNavigatorFromShortcut();
+        }
+
         canDropInNavigator(rawSource, spec = {}) {
             if (this.#stopped || !rawSource || !spec) {
                 return { ok: false };
@@ -14870,6 +15538,9 @@
                     tree.moveNodesAfter(movingSubtree, anchor);
                 }
                 tree.setParent(sourceNode, chosenParent);
+            }
+            if (tree.parentOf(sourceNode)) {
+                this.#clearCustomTreeColorAttrs(sourceNode);
             }
 
             // 若原虚拟父分组因此清空且配置了自动销毁，标记为曾承载子标签以便 rebuild 回收
@@ -16297,6 +16968,9 @@
                             effectiveDepth--;
                         }
                         const members = tree.membersOf(node);
+                        if (effectiveParent) {
+                            this.#clearCustomTreeColorAttrs(node);
+                        }
                         tree.setParent(node, effectiveParent);
                         if (tree.nextNode(placementTail) !== node) {
                             tree.moveNodesAfter(members, placementTail);

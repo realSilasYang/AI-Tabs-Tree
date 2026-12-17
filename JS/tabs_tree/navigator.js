@@ -1954,12 +1954,13 @@
                         for (const node of parents) {
                             const tab = tree.leadOf(node);
                             if (!tab || tab.closing) continue;
+                            const customTreeColor = tab.style?.getPropertyValue?.("--tt-custom-tree-color") || "";
                             rawEntries.push({
                                 node,
                                 tab,
                                 parentNode: tree.parentOf(node),
                                 countText: tab.querySelector(".tt-count")?.textContent || "",
-                                treeColor: fixedTreeColor || tab.style?.getPropertyValue?.("--tt-tree-color") || "",
+                                treeColor: customTreeColor || fixedTreeColor || tab.style?.getPropertyValue?.("--tt-tree-color") || "",
                             });
                         }
                         nextTreeSig = computeTreeSignature(section, rawEntries, fixedTreeColor);
@@ -2321,7 +2322,7 @@
                     if (
                         !panel.contains(hit) &&
                         !preview.contains(hit) &&
-                        !hit?.closest?.("menupopup, panel, dialog, #tt-sort-confirm-overlay")
+                        !hit?.closest?.("menupopup, panel, dialog, #tt-sort-confirm-overlay, #tt-navigator-toggle-button")
                     ) {
                         shortcutSummoned = false;
                         dismiss();
@@ -2370,6 +2371,12 @@
                 lastPointerX = NaN;
                 lastPointerY = NaN;
                 document.documentElement?.removeAttribute?.("tt-nav-open");
+                const toggleBtn = document?.getElementById?.("tt-navigator-toggle-button");
+                if (toggleBtn) {
+                    toggleBtn.removeAttribute("open");
+                    toggleBtn.removeAttribute("checked");
+                    toggleBtn.setAttribute("aria-pressed", "false");
+                }
                 panel.removeAttribute("data-drawer");
                 panel.removeAttribute("data-floating-drawer");
                 if (!panel.hasAttribute("open")) {
@@ -2603,6 +2610,12 @@
                     slideSettleTimer = window.setTimeout(finishOpenSlide, 260);
                 }
                 document.documentElement?.setAttribute?.("tt-nav-open", "");
+                const toggleBtn = document?.getElementById?.("tt-navigator-toggle-button");
+                if (toggleBtn) {
+                    toggleBtn.setAttribute("open", "true");
+                    toggleBtn.setAttribute("checked", "true");
+                    toggleBtn.setAttribute("aria-pressed", "true");
+                }
                 panel.inert = false;
                 panel.setAttribute("open", "");
                 scheduleTabScrollbarIdleFade();

@@ -115,7 +115,8 @@
                 parent
             );
             const aiNamedTitle = !virtual ? (this.#getAiNamedTitle?.(tab) || "") : "";
-            if (!parent && !collapsed && !isParent && !virtual && !inGroup && !waiting.length && !aiNamedTitle) {
+            const customTreeColor = tab.getAttribute(ATTR.customTreeColor) || "";
+            if (!parent && !collapsed && !isParent && !virtual && !inGroup && !waiting.length && !aiNamedTitle && !customTreeColor) {
                 return "";
             }
             const virtualOpener = virtual ? (tab.getAttribute(ATTR.virtualOpener) || null) : null;
@@ -124,7 +125,7 @@
             // 仅在存在直接父节点或隶属分屏组时回溯祖先链，避免对大量顶层平铺标签执行无谓查树与 Set 分配
             const ancestors = parent || inGroup ? (this.#getAncestors?.(tab) ?? []) : [];
             const id =
-                tab.id && (parent || collapsed || isParent || virtual || waiting.length > 0 || Boolean(aiNamedTitle))
+                tab.id && (parent || collapsed || isParent || virtual || waiting.length > 0 || Boolean(aiNamedTitle) || Boolean(customTreeColor))
                     ? tab.id
                     : null;
             if (
@@ -134,11 +135,15 @@
                 !virtual &&
                 ancestors.length <= 1 &&
                 !waiting.length &&
-                !aiNamedTitle
+                !aiNamedTitle &&
+                !customTreeColor
             ) {
                 return "";
             }
             const payload = { id, parent: parent || null, collapsed };
+            if (customTreeColor) {
+                payload.customTreeColor = customTreeColor;
+            }
             if (aiNamedTitle) {
                 payload.aiNamedTitle = aiNamedTitle;
             }
@@ -259,6 +264,7 @@
                     tab.removeAttribute(ATTR.virtualOpener);
                     tab.removeAttribute(ATTR.virtualSourceKey);
                     tab.removeAttribute(ATTR.virtualGroupColor);
+                    tab.removeAttribute(ATTR.customTreeColor);
                     tab.removeAttribute(ATTR.virtualFallbackIcon);
                     this.#restoredAncestors.delete(tab);
                     this.#restoredWaiting.delete(tab);
@@ -322,6 +328,11 @@
                 if (!isLiveDuplicate && state.aiNamedTitle) {
                     this.#onAiNamedRestore?.(tab, String(state.aiNamedTitle));
                 }
+            }
+            if (!isLiveDuplicate && state.customTreeColor) {
+                tab.setAttribute(ATTR.customTreeColor, String(state.customTreeColor));
+            } else {
+                tab.removeAttribute(ATTR.customTreeColor);
             }
         }
 

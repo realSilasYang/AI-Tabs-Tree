@@ -15,6 +15,7 @@
         virtualGroup: "tt-virtual-group",
         virtualSourceKey: "tt-virtual-source-key",
         virtualGroupColor: "tt-virtual-group-color",
+        customTreeColor: "tt-custom-tree-color",
         virtualOpener: "tt-virtual-opener",
         virtualFallbackIcon: "tt-virtual-fallback-icon",
         virtualFolderIcon: "tt-virtual-folder-icon",
@@ -181,6 +182,7 @@
         tintCollapsedCount: true,
         toolbarShowTabBack: true,
         toolbarShowTabForward: true,
+        toolbarShowNavigatorToggle: false,
         autoSortByViewCount: false,
         navigatorEnabled: true,
         navigatorShowMore: true,
@@ -202,6 +204,8 @@
         navigatorMoreShowLock: true,
         menuShowMoveTo: true,
         menuShowToggle: false,
+        menuShowTreeColor: true,
+        menuShowBookmarkTree: true,
         menuShowCloseTree: false,
         menuShowCloseChildren: true,
         menuShowNewVirtualFolder: true,
@@ -222,6 +226,8 @@
         menuShowMore: true,
         menuMoreShowMoveTo: true,
         menuMoreShowToggle: false,
+        menuMoreShowTreeColor: true,
+        menuMoreShowBookmarkTree: true,
         menuMoreShowCloseTree: false,
         menuMoreShowCloseChildren: true,
         menuMoreShowNewVirtualFolder: true,
@@ -338,6 +344,12 @@
             }
         }
         return "";
+    };
+
+    const makeColorSwatchDataUri = (hexColor) => {
+        const safe = resolveGroupColorHex(hexColor) || TREE_COLORS[0];
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="${safe}" stroke="rgb(128 128 128 / 0.35)" stroke-width="1"/></svg>`;
+        return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
     };
 
     const makeTintedFolderDataUri = (hexColor) => {
@@ -1017,6 +1029,10 @@
         back: 90,
         forward: -90,
     });
+    const NAVIGATOR_TOGGLE_ICON_URI = `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" fill="context-fill" fill-opacity="context-fill-opacity"><path fill-rule="evenodd" clip-rule="evenodd" d="M3.6 1.5h1.8A2.1 2.1 0 0 1 7.5 3.6v1.8A2.1 2.1 0 0 1 5.4 7.5H3.6A2.1 2.1 0 0 1 1.5 5.4V3.6A2.1 2.1 0 0 1 3.6 1.5zM3.6 3a.6.6 0 0 0-.6.6v1.8a.6.6 0 0 0 .6.6h1.8a.6.6 0 0 0 .6-.6V3.6a.6.6 0 0 0-.6-.6H3.6z"/><rect x="8.5" y="3.75" width="8" height="1.5" rx="0.75"/><rect x="9.25" y="8.75" width="7.25" height="1.5" rx="0.75"/><rect x="9.25" y="13.5" width="7.25" height="1.5" rx="0.75"/><path d="M3.75 6.75h1.5V8a.75.75 0 0 0 .75.75h1.25a.75.75 0 0 1 0 1.5H6c-.27 0-.52-.04-.75-.12v2.62a.75.75 0 0 0 .75.75h1.25a.75.75 0 0 1 0 1.5H6A2.25 2.25 0 0 1 3.75 12.75z"/></svg>`
+    )}")`;
+
     const TAB_HISTORY_ICON_URIS = Object.freeze(
         Object.fromEntries(
             Object.entries(TAB_HISTORY_ROTATIONS).map(([dir, deg]) => [
@@ -1118,6 +1134,15 @@
             '<rect x="2.75" y="2.75" width="4" height="4" rx="1.15"/><line x1="8.75" y1="4.75" x2="10.75" y2="4.75"/><path d="M4.75 6.75v3.5"/><line x1="11.25" y1="9.25" x2="15.25" y2="9.25"/><line x1="8" y1="14" x2="15.25" y2="14"/><line x1="2.75" y1="15.25" x2="15.25" y2="2.75"/>'
         ),
         clearWorkspace: specToMenuIcon(CLEAR_WORKSPACE_TOOL_ICON_SPEC),
+        treeColor: zenUiMenuIcon(
+            '<path d="M12.5 14.25a1.65 1.65 0 0 1-1.65-1.65c0-.62.5-1.1 1.1-1.1h1.3A2.75 2.75 0 0 0 16 8.75 6.75 6.75 0 0 0 9.25 2.25 6.85 6.85 0 0 0 2.25 9a6.85 6.85 0 0 0 6.85 6.75h1.65"/><circle cx="5.75" cy="8.25" r=".9" fill="context-fill" fill-opacity="context-fill-opacity" stroke="none"/><circle cx="8" cy="5.75" r=".9" fill="context-fill" fill-opacity="context-fill-opacity" stroke="none"/><circle cx="11.5" cy="5.95" r=".9" fill="context-fill" fill-opacity="context-fill-opacity" stroke="none"/><circle cx="12.9" cy="8.65" r=".9" fill="context-fill" fill-opacity="context-fill-opacity" stroke="none"/>'
+        ),
+        treeColorAuto: zenUiMenuIcon(
+            '<path d="M13.5 5.25A5.5 5.5 0 0 0 4.6 6.2"/><polyline points="4.1 3.7 4.4 6.5 7.2 6.2"/><path d="M4.5 12.75a5.5 5.5 0 0 0 8.9-.95"/><polyline points="13.9 14.3 13.6 11.5 10.8 11.8"/>'
+        ),
+        bookmarkTree: zenUiMenuIcon(
+            '<path d="M2.5 5.25A1.75 1.75 0 0 1 4.25 3.5h2.3a1.4 1.4 0 0 1 1.1.53l.85 1.07h5.25A1.75 1.75 0 0 1 15.5 6.85v5.9a1.75 1.75 0 0 1-1.75 1.75h-9.5A1.75 1.75 0 0 1 2.5 12.75z"/><path d="M9.75 5.1v6l1.75-1.15 1.75 1.15V5.1"/>'
+        ),
         more: specToMenuIcon(MORE_TOOL_ICON_SPEC),
         sortView: specToMenuIcon(SORT_VIEW_TOOL_ICON_SPEC),
         sortWorkspace: specToMenuIcon(SORT_TABS_TOOL_ICON_SPEC),
@@ -1245,7 +1270,7 @@
       inline-size: 12px;
       block-size: 3px;
       border-radius: 999px;
-      background-color: var(--tt-fixed-tree-color, var(--tt-tree-color, ${TREE_COLORS[0]}));
+      background-color: var(--tt-custom-tree-color, var(--tt-fixed-tree-color, var(--tt-tree-color, ${TREE_COLORS[0]})));
       pointer-events: none;
       z-index: 2;
     }
@@ -1485,7 +1510,11 @@
   list-style-image: ${TAB_HISTORY_ICON_URIS.forward} !important;
 }
 
-:is(#tt-tab-back-button, #tt-tab-forward-button)[hidden] {
+#tt-navigator-toggle-button {
+  list-style-image: ${NAVIGATOR_TOGGLE_ICON_URI} !important;
+}
+
+:is(#tt-tab-back-button, #tt-tab-forward-button, #tt-navigator-toggle-button)[hidden] {
   display: none !important;
 }
 
@@ -2509,7 +2538,7 @@
 }
 
 .tt-line {
-  --tt-guide-accent: var(--tt-fixed-tree-color, var(--tt-tree-color));
+  --tt-guide-accent: var(--tt-custom-tree-color, var(--tt-fixed-tree-color, var(--tt-tree-color)));
   --_line-color: color-mix(in srgb, var(--tt-guide-color) 80%, var(--tt-guide-accent, var(--tt-guide-color)));
   position: absolute;
   inset-block: 0;
@@ -2832,7 +2861,7 @@
 }
 
 :root[tt-tint-count] .tt-count {
-  background: color-mix(in srgb, var(--tt-count-background) 75%, var(--tt-fixed-tree-color, var(--tt-tree-color, ${TREE_COLORS[0]})));
+  background: color-mix(in srgb, var(--tt-count-background) 75%, var(--tt-custom-tree-color, var(--tt-fixed-tree-color, var(--tt-tree-color, ${TREE_COLORS[0]}))));
   color: light-dark(#30343b, #f5f6f8);
 }
 
@@ -3214,6 +3243,55 @@ tab-group[split-view-group][tt-drop-target] .tab-background {
 #tt-context-toggle[tt-collapsed] {
   --menu-image: ${MENU_ICON_SVGS.expandTree};
 }
+#tt-context-treeColor {
+  --menu-image: ${MENU_ICON_SVGS.treeColor};
+}
+#tt-context-treeColor-popup > menuitem.tt-color-choice-item {
+  position: relative !important;
+  padding-inline-end: 28px !important;
+}
+#tt-context-treeColor-popup > menuitem.tt-color-choice-item > .menu-iconic-left {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  inline-size: 16px !important;
+  min-inline-size: 16px !important;
+  block-size: 16px !important;
+  margin-inline: 0 8px !important;
+}
+#tt-context-treeColor-popup > menuitem.tt-color-choice-item > .menu-icon,
+#tt-context-treeColor-popup > menuitem.tt-color-choice-item > .menu-iconic-left > .menu-iconic-icon {
+  display: block !important;
+  content: var(--menuitem-icon) !important;
+  inline-size: 16px !important;
+  min-inline-size: 16px !important;
+  block-size: 16px !important;
+  object-fit: contain;
+  -moz-context-properties: fill, fill-opacity !important;
+  fill: currentColor;
+}
+#tt-context-treeColor-popup > menuitem.tt-color-choice-item > .menu-icon {
+  margin-inline: 0 8px !important;
+}
+#tt-context-treeColor-popup > menuitem.tt-color-choice-item[data-tt-checked="true"]::after {
+  content: "" !important;
+  position: absolute !important;
+  inset-inline-end: 8px !important;
+  inset-block-start: 50% !important;
+  translate: 0 -50% !important;
+  inline-size: 14px !important;
+  block-size: 14px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='context-fill' stroke-opacity='context-fill-opacity' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 8.4 6.5 11.7 12.8 4.6'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: center !important;
+  background-size: 14px 14px !important;
+  -moz-context-properties: fill, fill-opacity !important;
+  fill: currentColor !important;
+  pointer-events: none !important;
+}
+#tt-context-bookmarkTree {
+  --menu-image: ${MENU_ICON_SVGS.bookmarkTree};
+}
 #tt-context-closeTree {
   --menu-image: ${MENU_ICON_SVGS.closeTree};
 }
@@ -3464,6 +3542,9 @@ tab-group[split-view-group][tt-drop-target] .tab-background {
             SIDEBAR_PREVIEW_ID,
             TREE_COLORS,
             FIXED_TREE_COLORS,
+            FIXED_TREE_COLOR_KEYS,
+            MENU_ICON_SVGS,
+            makeColorSwatchDataUri,
             getMaxTreeDepth,
             DEFAULT_TREE_STANDALONE_ORDER,
             resolveTreeStandaloneOrder,
